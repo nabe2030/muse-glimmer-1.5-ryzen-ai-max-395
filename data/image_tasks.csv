@@ -1,0 +1,66 @@
+model,reasoning,setup,task,image_id,response_time_s,output_tokens,reasoning_chars,json_parseable,worker_count_correct,people_count_is_integer
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",description,event_1,81.43,1203,456,,,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",description,event_2,63.76,874,72,,,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",description,event_3,66.89,1045,182,,,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",description,event_4,51.67,686,164,,,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",description,event_5,65.33,1073,580,,,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",json_extraction,event_1,26.44,375,620,yes,,yes
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",json_extraction,event_2,24.70,332,759,yes,,yes
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",json_extraction,event_3,19.06,262,454,yes,,yes
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",json_extraction,event_4,20.57,277,468,yes,,yes
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",json_extraction,event_5,27.49,461,1058,yes,,yes
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",ppe_check,worksite_1,18.69,284,513,yes,yes,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",ppe_check,worksite_2,19.16,545,958,yes,yes,
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",ppe_check,worksite_3,24.34,445,738,yes,yes,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",description,event_1,91.41,1378,1487,,,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",description,event_2,100.14,1630,3097,,,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",description,event_3,88.01,1585,1429,,,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",description,event_4,86.98,1309,1666,,,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",description,event_5,89.85,1569,2156,,,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",json_extraction,event_1,40.73,887,2134,yes,,yes
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",json_extraction,event_2,51.59,1023,3317,yes,,yes
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",json_extraction,event_3,32.46,689,1526,yes,,yes
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",json_extraction,event_4,42.59,930,2789,yes,,yes
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",json_extraction,event_5,45.68,953,2942,yes,,yes
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",ppe_check,worksite_1,33.44,798,2033,yes,yes,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",ppe_check,worksite_2,34.80,948,2574,yes,yes,
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",ppe_check,worksite_3,40.05,1005,2761,yes,yes,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",description,event_1,136.67,2423,5501,,,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",description,event_2,123.49,2072,4889,,,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",description,event_3,132.40,2568,5876,,,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",description,event_4,113.91,1891,4700,,,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",description,event_5,135.54,2588,5920,,,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",json_extraction,event_1,60.66,1418,4292,yes,,yes
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",json_extraction,event_2,93.18,2060,7109,yes,,yes
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",json_extraction,event_3,48.12,1165,3145,yes,,yes
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",json_extraction,event_4,82.38,1853,6348,yes,,yes
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",json_extraction,event_5,82.02,2058,6881,yes,,yes
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",ppe_check,worksite_1,46.55,1108,3608,yes,yes,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",ppe_check,worksite_2,63.43,1775,5699,yes,yes,
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",ppe_check,worksite_3,105.76,2425,9711,yes,yes,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",description,event_1,11.67,791,0,,,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",description,event_2,8.39,546,0,,,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",description,event_3,9.82,628,0,,,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",description,event_4,12.53,871,0,,,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",description,event_5,10.98,726,0,,,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",json_extraction,event_1,2.56,122,0,yes,,yes
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",json_extraction,event_2,2.27,107,0,yes,,yes
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",json_extraction,event_3,2.29,108,0,yes,,yes
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",json_extraction,event_4,2.33,107,0,yes,,yes
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",json_extraction,event_5,2.60,133,0,yes,,no
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",ppe_check,worksite_1,2.54,161,0,yes,yes,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",ppe_check,worksite_2,3.51,390,0,yes,yes,
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",ppe_check,worksite_3,3.43,273,0,yes,yes,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",description,event_1,49.25,886,1297,,,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",description,event_2,43.73,760,862,,,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",description,event_3,49.31,994,1140,,,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",description,event_4,44.25,771,746,,,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",description,event_5,58.56,1305,1836,,,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",json_extraction,event_1,25.98,891,1744,yes,,yes
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",json_extraction,event_2,30.32,815,2216,yes,,yes
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",json_extraction,event_3,23.43,802,1871,yes,,yes
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",json_extraction,event_4,27.24,801,1842,yes,,no
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",json_extraction,event_5,38.12,1169,2784,yes,,no
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",ppe_check,worksite_1,30.00,949,2749,yes,yes,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",ppe_check,worksite_2,36.08,1484,4037,yes,yes,
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",ppe_check,worksite_3,28.32,1048,2919,yes,yes,

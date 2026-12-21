@@ -1,0 +1,16 @@
+model,reasoning,setup,task,images,mean_response_time_s,mean_output_tokens,mean_reasoning_chars
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",description,5,65.8,976,291
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",json_extraction,5,23.7,341,672
+Muse Glimmer 1.5,low,"EVO-X2, llama.cpp HIP",ppe_check,3,20.7,425,736
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",description,5,91.3,1494,1967
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",json_extraction,5,42.6,896,2542
+Muse Glimmer 1.5,medium,"EVO-X2, llama.cpp HIP",ppe_check,3,36.1,917,2456
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",description,5,128.4,2308,5377
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",json_extraction,5,73.3,1711,5555
+Muse Glimmer 1.5,high,"EVO-X2, llama.cpp HIP",ppe_check,3,71.9,1769,6339
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",description,5,10.7,712,0
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",json_extraction,5,2.4,115,0
+Qwen4-35B-A3B,none,"EVO-X2, Gufo",ppe_check,3,3.2,275,0
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",description,5,49.0,943,1176
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",json_extraction,5,29.0,896,2091
+Muse Glimmer 1.0,not set,"DGX Spark, llama.cpp CUDA",ppe_check,3,31.5,1160,3235

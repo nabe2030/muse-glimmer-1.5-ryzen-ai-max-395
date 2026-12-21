@@ -1,0 +1,17 @@
+columns,engine,concurrency,draft_length,prompts,draft_acceptance_pct,tokens_per_step,tpot_mean_ms,tpot_median_ms,step_ms_from_mean,step_ms_from_median,statistic_used_in_fig5,step_ms_in_fig5
+1,llama.cpp HIP,1,0,200,,1.000,71.39,71.25,71,71,mean,71
+1,llama.cpp Vulkan,1,0,200,,1.000,70.34,70.14,70,70,mean,70
+4,llama.cpp HIP,4,0,200,,1.000,106.25,100.72,106,101,mean,106
+4,llama.cpp Vulkan,4,0,200,,1.000,96.87,89.20,97,89,mean,97
+5,llama.cpp HIP,1,4,200,38.9,2.556,38.87,39.67,99,101,mean,99
+5,llama.cpp Vulkan,1,4,200,38.7,2.548,35.92,36.70,92,94,mean,92
+8,llama.cpp HIP,8,0,200,,1.000,136.39,131.41,136,131,mean,136
+8,llama.cpp Vulkan,8,0,200,,1.000,131.54,130.73,132,131,mean,132
+9,llama.cpp HIP,1,8,6,29.3,3.344,39.16,39.31,131,131,median,131
+9,llama.cpp Vulkan,1,8,6,28.7,3.296,91.88,97.71,303,322,median,322
+16,llama.cpp HIP,1,15,6,18.5,3.775,38.12,39.95,144,151,median,151
+16,llama.cpp Vulkan,1,15,6,16.6,3.490,77.66,80.22,271,280,median,280
+20,llama.cpp HIP,4,4,200,38.6,2.544,95.44,91.14,243,232,mean,243
+20,llama.cpp Vulkan,4,4,200,38.7,2.548,129.49,130.25,330,332,mean,330
+40,llama.cpp HIP,8,4,200,38.6,2.544,155.47,157.80,396,401,mean,396
+40,llama.cpp Vulkan,8,4,200,38.3,2.532,203.25,206.54,515,523,mean,515

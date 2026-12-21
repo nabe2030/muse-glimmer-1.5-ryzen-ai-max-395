@@ -1,0 +1,12 @@
+used_in,item,value,unit,source
+Fig. 1,Muse Glimmer 1.0 (30B),6,index,Artificial Analysis Intelligence Index v5.1
+Fig. 1,Mistral Large 4 (1.05T),24,index,Artificial Analysis Intelligence Index v5.1
+Fig. 1,Qwen4-35B-A3B (xhigh),24,index,Artificial Analysis Intelligence Index v5.1
+Fig. 1,MiMo-V2.6-Pro (1.02T),27,index,Artificial Analysis Intelligence Index v5.1
+Fig. 1,Muse Glimmer 1.5 (30B),31,index,Artificial Analysis Intelligence Index v5.1
+Fig. 2,Memory bandwidth of the Ryzen AI Max+ 395,256,GB/s,hardware specification
+Fig. 2,"Weights read per token, Muse Glimmer 1.5 INT4",15.7,GB,"GGUF file size (15,686,273,440 bytes)"
+Fig. 2,"Weights read per token, Qwen4-35B-A3B",2.0,GB,approximation from ~3B active parameters
+Fig. 2,"Qwen4-35B-A3B on Gufo, c=1",80.2,tok/s,https://github.com/nabe2030/qwen4-35b-a3b-gufo_ryzen-ai-max-395
+Section 2,"Qwen4-35B-A3B on llama.cpp HIP, c=1",42.5,tok/s,https://github.com/nabe2030/qwen4-35b-a3b-gufo_ryzen-ai-max-395
+Section 2,"Qwen4-35B-A3B on llama.cpp Vulkan, c=1",45.5,tok/s,https://github.com/nabe2030/qwen4-35b-a3b-gufo_ryzen-ai-max-395

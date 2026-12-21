@@ -1,0 +1,25 @@
+engine,drafter,draft_length,kv_cache,min_p,length_label,prompt_tokens,output_tokens,passkeys_found,time_to_first_token_s,prefill_tok_s,decode_tok_s,gpu_memory_after_start_gib,in_readme_table
+llama.cpp HIP,DFlash-2,4,F16,0.05,32K,31303,990,3/3,80.67,388.1,20.75,24.0,yes
+llama.cpp HIP,DFlash-2,4,F16,0.05,128K,127419,2933,3/3,398.36,319.9,27.34,24.0,yes
+llama.cpp HIP,DFlash-2,4,F16,0.05,256K,253655,823,3/3,978.86,259.1,16.61,24.0,yes
+llama.cpp HIP,DFlash-2,4,F16,0.05,512K,511994,1191,3/3,2743.95,186.6,14.4,24.0,yes
+llama.cpp HIP,none,,F16,0.05,32K,31303,1712,3/3,79.48,393.9,13.56,22.0,no
+llama.cpp HIP,none,,F16,0.05,128K,127419,1103,3/3,393.55,323.8,12.62,22.0,no
+llama.cpp HIP + PR #35154,DFlash-2,4,"q4_1 (global layers), F16 (sliding-window layers)",0.05,128K,127419,1061,3/3,400.11,318.5,16.71,19.7,no
+llama.cpp HIP + PR #35154,DFlash-2,4,"q4_1 (global layers), F16 (sliding-window layers)",0.05,512K,511994,960,3/3,2765.80,185.1,10.49,19.7,no
+muse-inference 0.1.0rc7,DFlash-2,15,q4_1,"0.05 sent, ignored by engine",32K,31303,2420,3/3,102.44,305.6,29.55,17.8,yes
+muse-inference 0.1.0rc7,DFlash-2,15,q4_1,"0.05 sent, ignored by engine",128K,127419,1083,3/3,719.66,177.1,7.51,17.8,yes
+muse-inference 0.1.0rc7,DFlash-2,15,q4_1,"0.05 sent, ignored by engine",256K,253655,2268,3/3,2254.36,112.5,11.79,17.8,yes
+muse-inference 0.1.0rc7,DFlash-2,15,q4_1,"0.05 sent, ignored by engine",512K,511994,2414,3/3,7970.93,64.2,6.25,17.8,yes
+muse-inference 0.1.0rc7,DFlash-2,7,q4_1,"0.05 sent, ignored by engine",32K,31303,2172,3/3,102.85,304.4,20.15,17.8,no
+muse-inference 0.1.0rc7,none,,q4_1,"0.05 sent, ignored by engine",32K,31303,2376,3/3,100.17,312.5,12.32,15.4,no
+muse-inference 0.1.0rc7,none,,q4_1,"0.05 sent, ignored by engine",128K,127419,2430,3/3,708.38,179.9,9.26,15.4,no
+muse-inference 0.1.0rc7,DFlash-2,15,fp16,"0.05 sent, ignored by engine",128K,127419,1571,3/3,720.22,176.9,13.06,17.8,no
+Gufo 0.42.0 + Loom package,none,,engine default,0.05,32K,31292,1609,3/3,57.62,543.1,13.74,36.1,no
+Gufo 0.42.0 + Loom package,"requested, inactive (min_p > 0)",,engine default,0.05,32K,31292,1762,3/3,58.22,537.5,13.75,36.1,yes
+Gufo 0.42.0 + Loom package,"requested, inactive (min_p > 0)",,engine default,0.05,128K,127408,2682,3/3,306.86,415.2,11.73,36.1,yes
+Gufo 0.42.0 + Loom package,"requested, inactive (min_p > 0)",,engine default,0.05,256K,253644,1601,3/3,794.87,319.1,9.84,36.1,yes
+Gufo 0.42.0 + Loom package,none,,engine default,0.05,128K,127408,1410,3/3,307.43,414.4,11.74,36.1,no
+Gufo 0.42.0 + Loom package,DFlash-2,auto,engine default,0,32K,31292,1159,3/3,58.37,536.1,20.71,,no
+Gufo 0.42.0 + Loom package,DFlash-2,auto,engine default,0,128K,127408,914,3/3,307.88,413.8,15.82,,no
+Gufo 0.42.0 + Loom package,DFlash-2,auto,engine default,0,256K,253644,2160,3/3,795.05,319.0,18.34,,no

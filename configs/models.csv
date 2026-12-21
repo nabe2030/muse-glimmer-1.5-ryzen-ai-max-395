@@ -1,0 +1,36 @@
+used_by,repository,revision,file,size_bytes,sha256
+"llama.cpp, Gufo + Loom",meta-models/Muse-Glimmer-1.5-30B-GGUF,916bf4e6737f6e99751310a7d4c569f21da516aa,Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf,15686273440,ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91
+"llama.cpp, Gufo + Loom",meta-models/Muse-Glimmer-1.5-30B-GGUF,916bf4e6737f6e99751310a7d4c569f21da516aa,dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf,1883980192,f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2
+llama.cpp (images),meta-models/Muse-Glimmer-1.5-30B-GGUF,916bf4e6737f6e99751310a7d4c569f21da516aa,mmproj-Muse-Glimmer-1.5-30B-INT4.gguf,1664293760,7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827
+llama.cpp (drafter comparison),unsloth/Muse-Glimmer-1.5-30B-GGUF,ed6648bec6218743a833b54606b4ab8a6fce0d87,dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf,1883987232,06617fd223cfaaa9ced6eb06d926a63e28b91f3ddfe9601de39933203f0e4be9
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00001-of-00012.safetensors,2689663104,92cbecd24438599fc8600ded73eb185ed89abc1dc4fb92d8613cbc9ae98bdcb9
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00002-of-00012.safetensors,5157085800,ad167f48c44a5a82a9e4202f9ec31aa5f6f8a98c8a786f660bfc99e717a2b044
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00003-of-00012.safetensors,5275714584,5adc0fc5668e126c84e222d1b317d7a1a4000bc1c25a2b5d70a96d51574a5cdf
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00004-of-00012.safetensors,5105266576,eacf17a529b17c5ebfd9b5c7b9811970406bb9b7aace5cc0527de08dbca06223
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00005-of-00012.safetensors,5105266600,d8b455f4ab64a11e553226bdfd093a595c17c7c882a02e2de98601aa6d152e39
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00006-of-00012.safetensors,5275714656,c3e1a6c1c05831d0a19ecf19bac071d87937295b3c6cd0cdb46a283ca809d5e8
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00007-of-00012.safetensors,5105266600,cb1b66d828c1e299b1726532997c6b18efcb9aeeb449c58ad6e1560559a48ee8
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00008-of-00012.safetensors,5105266600,6439f7f1a08e990aeecea3b52ae5e90d6ee3e3d55a97d46f0a10272dfa904fdf
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00009-of-00012.safetensors,5275714656,33a78917ab1bc81f583bf663fb4f2c70f05b0159f75134b27c43bf3dd75bbdd7
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00010-of-00012.safetensors,5105266600,e894e20ca66d8c5af47f05e52884ce558fae2b165b73d3b7734a72794e78af34
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00011-of-00012.safetensors,5105266600,97d7399778057b6d313c45b1603c43e6ca27cdc3259c0496c136d56f56557105
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,model-00012-of-00012.safetensors,5247940376,afabe749552c201b438c6a9a8d2fddfb5a7cddee03195f4907df1b6ed2eeb43a
+vLLM,meta-models/Muse-Glimmer-1.5-30B,4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa,tokenizer.json,28129897,c9dbee66967b58f31a7c27f723c3760da3526ccd0427578e8905b0abb0031c4d
+vLLM (drafter),meta-models/Muse-Glimmer-1.5-30B-assistant,f8417c127ef82fd30337acd210ea2a89c9f9f65c,model.safetensors,5544328424,8efd4ed1bdafd9f0b606a58a5c6d7fe36ae56cc0b64989140a0c5f1a8cbeecfa
+muse-inference,meta-models/Muse-Glimmer-1.5-30B-ExecuTorch,e290bb1556dce9ffc4d90b19ee819ea3b5ad89f9,native-int4/model.ptn,15681371132,2beb74572cfea73a4a55769229dd1b10a82105623ab5b11076b1c81e5d336ae2
+muse-inference,meta-models/Muse-Glimmer-1.5-30B-ExecuTorch,e290bb1556dce9ffc4d90b19ee819ea3b5ad89f9,native-int4/dflash2.ptn,2309536698,3d4b1b19bfe882529045a5c0d00cdf23e7e3bb963ef90d80f509c82d00ef9aa0
+muse-inference,meta-models/Muse-Glimmer-1.5-30B-ExecuTorch,e290bb1556dce9ffc4d90b19ee819ea3b5ad89f9,native-int4/vision/vision.ptn,1804049979,552f32ff3c4a9747b8649daa8f8cd044bc26463c5910c9f381ffb010ceb4c799
+muse-inference,meta-models/Muse-Glimmer-1.5-30B-ExecuTorch,e290bb1556dce9ffc4d90b19ee819ea3b5ad89f9,tokenizer.json,28129897,c9dbee66967b58f31a7c27f723c3760da3526ccd0427578e8905b0abb0031c4d
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,config.json,141,895a179b6b0100645ce33b4b07f89951cb4187c42bf6e8341ecd9dad54605a40
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,draft_weights.loom,9915,effa1f0affcf9bbd45593115b57dd4ef3bb8ce3865950368924fc356f39871e4
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,gen/flash2.loom,217698,b8bb35feb0380b3a72f06a375fb3a9be580be18de72f92fe8e92bf32615fecb8
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,info.json,14160,3cfbf816d61fd041aa82f27fb5366da104acf3453fe2fd610b7175247bef84b9
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,llm_config.json,10031,890e8f9013558d76cec45d65f94af4b53601c70cec86d6e616175e260ffac2d5
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,model.json,3149,474f677681d3088dd74d21eec86f74c9cf5aaea2134aad2a91305a5b05dc1622
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,model.json.lock,919,bc4d0d48540780969fc65beb20f62dd4effd4908551ac27e17e98c93ad33a885
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,program/control.loom,247841,b7bbf756aaa1c814a3b715a96932981a4abbc7434106ef27c3064959f3b713e9
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,program/llm.loom,3904416,63350d9bb28d3f47fa49f41c6876c422740bf360fa2a3c44d4f578281be6ff2f
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,program/prepare.loom,16439,c65993081886c50b4dd2bd83085dbaaaebbf61471b4a57b94813a108925a1018
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,program/service.loom,26473,c4ce95ba0775317e8723cbb5aad545c6d073fa336d09f5ea28b2336222d01ca7
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,program/storage.loom,12921,d9d6e1781f0c02ef84a8caef4cdda7677a072e2ef88fa9266ca523e83b296e56
+Gufo + Loom (package),rubixhacker/muse-glimmer-1.5-30b-loom,e450c60253d55757d4491634718041879caf4670,weights.loom,121,fb3c96e131283f9f78f45b2fff79bd3b2e86f292e012f1f37d752e15edafc916

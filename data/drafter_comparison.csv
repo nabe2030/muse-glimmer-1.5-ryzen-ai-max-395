@@ -1,0 +1,5 @@
+drafter,draft_length,concurrency,prompts,output_tokens,total_tok_s,draft_acceptance_pct
+Meta official (INT4 Q4_K),4,1,40,8219,23.23,43.9
+Meta official (INT4 Q4_K),7,1,40,8219,24.79,29.0
+Unsloth (Q4_K_M),4,1,40,8219,23.22,43.7
+Unsloth (Q4_K_M),7,1,40,8219,24.58,28.5

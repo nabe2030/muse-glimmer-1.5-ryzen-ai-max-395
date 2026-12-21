@@ -1,0 +1,33 @@
+drafter,run,output_tokens,hit_output_cap_8192
+none,1,169,no
+none,2,8192,yes
+none,3,342,no
+none,4,462,no
+none,5,202,no
+none,6,211,no
+none,7,373,no
+none,8,396,no
+none,9,198,no
+none,10,173,no
+none,11,145,no
+none,12,269,no
+none,13,325,no
+none,14,253,no
+none,15,109,no
+none,16,422,no
+"DFlash-2, length 4",1,313,no
+"DFlash-2, length 4",2,292,no
+"DFlash-2, length 4",3,125,no
+"DFlash-2, length 4",4,230,no
+"DFlash-2, length 4",5,261,no
+"DFlash-2, length 4",6,366,no
+"DFlash-2, length 4",7,142,no
+"DFlash-2, length 4",8,199,no
+"DFlash-2, length 4",9,8192,yes
+"DFlash-2, length 4",10,252,no
+"DFlash-2, length 4",11,245,no
+"DFlash-2, length 4",12,216,no
+"DFlash-2, length 4",13,80,no
+"DFlash-2, length 4",14,140,no
+"DFlash-2, length 4",15,143,no
+"DFlash-2, length 4",16,109,no

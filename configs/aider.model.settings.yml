@@ -1,0 +1,12 @@
+# Aider 5dc9490, benchmark/benchmark.py --edit-format whole --threads 8 --tries 2 (225 Polyglot exercises)
+- name: openai/glimmer15
+  edit_format: whole
+  use_temperature: 1.0
+  extra_params:
+    max_tokens: 32768
+    timeout: 21600
+    top_p: 0.95
+    extra_body:
+      top_k: 64
+      reasoning_effort: high
+      cache_prompt: false

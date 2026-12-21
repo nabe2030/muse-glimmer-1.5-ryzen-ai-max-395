@@ -1,0 +1,5 @@
+model,engine,weights,drafter,hardware,reasoning,temperature,questions,correct,accuracy_pct,answers_with_reasoning,hit_output_cap,max_output_tokens
+Muse Glimmer 1.5,llama.cpp HIP,INT4 (Q4_K GGUF),none,EVO-X2,low,1.0,2309,1334,57.77,2309,0,1752
+Muse Glimmer 1.5,llama.cpp HIP,INT4 (Q4_K GGUF),"DFlash-2, length 4",EVO-X2,low,1.0,2309,1320,57.17,2309,0,2339
+Qwen4-35B-A3B,Gufo 0.42.0,UD-Q4_K_XL GGUF,MTP,EVO-X2,none,0,2309,1234,53.44,0,,
+Muse Glimmer 1.0,llama.cpp CUDA,KQuant-17GB (Q4_K_M),DFlash,DGX Spark,not set,0,2309,1215,52.62,8,,

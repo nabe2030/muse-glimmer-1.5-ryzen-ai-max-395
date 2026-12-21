@@ -1,0 +1,7 @@
+language,problems,passed_first_attempt,passed_first_attempt_pct,passed_after_fixes,passed_after_fixes_pct,output_cap_hits,lint_fix_requests,output_tokens_per_problem
+cpp,26,2,7.7,16,61.5,2,122,38491
+go,39,18,46.2,31,79.5,1,0,8586
+java,47,12,25.5,31,66.0,1,0,10367
+javascript,49,14,28.6,44,89.8,0,0,8309
+python,34,11,32.4,29,85.3,1,1,8011
+rust,30,14,46.7,25,83.3,0,0,10955

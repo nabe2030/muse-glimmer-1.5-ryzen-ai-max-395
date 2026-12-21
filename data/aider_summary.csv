@@ -1,0 +1,4 @@
+model,setup,reasoning,output_cap,temperature,problems,passed_first_attempt,passed_first_attempt_pct,passed_after_fixes,passed_after_fixes_pct,output_cap_hits,mean_seconds_per_problem,output_tokens
+Muse Glimmer 1.5,"EVO-X2, llama.cpp HIP",high,32768,1.0,225,71,31.6,176,78.2,5,2166,2831035
+Qwen4-35B-A3B,"EVO-X2, Gufo",high,32768,0,225,50,22.2,135,60.0,30,1387,2955085
+Muse Glimmer 1.0,"DGX Spark, llama.cpp CUDA",high,8192,0,225,46,20.4,108,48.0,114,598,1329028
