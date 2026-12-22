@@ -11,6 +11,7 @@ Summary numbers behind the tables and figures. Raw logs, prompts, model answers 
 | `drafter_comparison.csv` | Section 4 | Official vs. Unsloth drafter |
 | `long_context.csv` | Fig. 6, Section 5 | All long-context runs, including those not in the README table |
 | `jamcqa.csv`, `jamcqa_drafter_effect.csv` | Section 6 | Accuracy, and paired comparison with and without the drafter |
+| `jamcqa_quantization.csv` | Section 6 | Paired comparison of BF16 (vLLM) and INT4 (llama.cpp HIP) |
 | `reasoning_loop_repeat.csv` | Section 6 | One question repeated 16 times with and without the drafter |
 | `image_summary.csv`, `image_tasks.csv` | Fig. 7, Section 7 | Response time, output and reasoning length; per-task checks. Photos appear only as ids |
 | `aider_summary.csv`, `aider_by_language.csv` | Fig. 8, Section 8 | Pass counts, output-cap hits, time |
@@ -22,3 +23,4 @@ Notes:
 - `step_time_by_columns.csv`: step time = TPOT x tokens per step, and tokens per step = 1 + draft length x acceptance rate. Fig. 5 uses the mean TPOT for the 200-prompt runs and the median for the 6-prompt pilot points (9 and 16 columns). Both versions are listed.
 - `long_context.csv`: the "256K" runs used about 254,000 tokens, to stay under the 262,144 limit of the Loom package. `prompt_tokens` has the exact counts.
 - `jamcqa.csv`: in the run without the drafter, one question timed out after 20 minutes and was asked again (correct). Counting the timeout as wrong gives 1,333 correct, 57.73%.
+- `jamcqa_quantization.csv`: confidence intervals use the normal approximation for paired differences. The sign test is exact and two-sided.

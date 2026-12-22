@@ -185,9 +185,24 @@ We ran all 2,309 JamC-QA questions (4-choice, 3-shot) on HIP with reasoning low.
 
 ### Does the drafter lower accuracy?
 
-For 1.0 there were reports that enabling the drafter on ROCm lowered accuracy considerably, so we ran the full set both with and without the drafter. The difference was −0.61 points, inside the lab's threshold (±1.0 point). **The drafter does not change accuracy.**
+For 1.0 there were reports that enabling the drafter on ROCm lowered accuracy considerably, so we ran the full set both with and without the drafter. The difference was −0.61 points, inside the lab's threshold (±1.0 point). **We found no clear effect of the drafter on accuracy.**
 
 An initial 300-question comparison showed a −3.67-point gap. At temperature 1.0 the same question can get a different answer every time, so 300 questions is not enough to rise above the noise. When comparing at the recommended sampling settings, the full set was necessary.
+
+### How much does quantization cost?
+
+We also ran the full set once with the unquantized BF16 weights, on vLLM without a drafter. The prompts, reasoning level and sampling values (including min_p 0.05) were the same as in the llama.cpp runs.
+
+| Weights | Engine | Correct (of 2,309) | Accuracy |
+|---|---|---:|---:|
+| BF16 | vLLM 0.35.0 (ROCm) | 1,376 | 59.59% |
+| INT4 (Q4_K) | llama.cpp HIP | 1,334 | 57.77% |
+
+INT4 scored 1.82 points lower than BF16, but **this comparison is not enough to say that INT4 lowers accuracy**. The 95% confidence interval runs from 3.75 points lower to 0.11 points higher (paired sign test, p = 0.071). Compared with the INT4 run that used the drafter, the gap was 2.43 points (p = 0.015).
+
+The gap also mixes two things: the weights (BF16 vs. INT4) and the engine (vLLM vs. llama.cpp). We did not run both formats on the same engine, so we cannot separate them. Meta's model card gives an average accuracy loss of 2.0% for INT4. Our gap is of a similar size, but Meta's figure is an average from its own evaluation, not a JamC-QA result.
+
+Here too, 300 questions overstated the gap. In earlier, separate runs on the first 300 questions, BF16 was 6.33 points ahead of INT4 with the drafter (p = 0.025). On the full set, the same comparison gives 2.43 points.
 
 ### Reasoning that never stops
 
