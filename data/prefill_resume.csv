@@ -1,0 +1,7 @@
+situation,patch_0003,cache,conversation,time_to_first_token_s,tokens_reused
+date changed,no,RAM,32K,50.72,0
+date changed,yes,RAM,32K,0.25,31283
+server restarted,yes,disk,128K,0.64,127372
+server restarted and date changed,yes,disk,128K,0.68,127372
+server restarted,yes,disk,512K,1.88,511947
+server restarted and date changed,yes,disk,512K,2.11,511947

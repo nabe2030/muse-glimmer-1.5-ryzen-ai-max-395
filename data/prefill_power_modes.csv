@@ -1,0 +1,9 @@
+mode,input,run,read_time_s,gpu_power_w,gpu_clock_mhz,gpu_temp_mean_c,gpu_temp_max_c,energy_wh
+Quiet,32K,1,63.0,53.8,1800,,61,0.97
+Balanced,32K,1,49.9,84.7,2313,,75,1.22
+Performance,32K,1,45.2,119.4,2596,,91,1.51
+Balanced,128K,1,250.6,84.4,2275,77,81,5.9
+Performance,128K,1,225.3,119.4,2552,94,98,7.47
+Performance,128K,2,225.4,119.5,2551,94,100,7.48
+Balanced,254K,1,614.6,,,,,
+Performance,254K,1,550.8,,,,,

@@ -8,6 +8,8 @@ The sentence at the top is the result of running GembaBench, a benchmark of serv
 
 > Japanese version (Qiita): https://qiita.com/nabe2030/items/d5e5740a16458ebab6b6
 
+> Follow-up (December 24, 2026): we cut the 512K read by a further 10% and made long conversations survive restarts and date changes. See [PREFILL.md](PREFILL.md).
+
 ## TL;DR
 
 - **Use Glimmer 1.5 for code editing and server work; use Qwen4 to read hundreds of thousands of tokens in one go.** Qwen4 reads a 512K input and answers in about 4 minutes. Glimmer 1.5 needs about 32 minutes just to read it.

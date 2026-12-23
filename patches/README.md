@@ -10,6 +10,8 @@ Three patches for [franzmoca/muse-glimmer-gufo-extension](https://github.com/fra
 | [0002](0002-perf-muse-let-other-sessions-decode-after-every-seco.patch) | While other sessions are generating, a full prefill pass yields to them every 2 layers instead of every 4 | Other sessions generate 1.6x faster while a 128K prompt is read | A 1,554-token prompt sent while another session generates starts its answer after 3.98 s instead of 3.46 s |
 | [0003](0003-fix-muse-keep-the-date-a-conversation-began-with.patch) | Each conversation keeps the date it began with | No full reread when the date changes | In a conversation that runs past midnight, the model still sees the date of the first day |
 
+How we got here, including the variants that did not work, is described in [PREFILL.md](../PREFILL.md).
+
 ## Results
 
 ### Reading a long prompt

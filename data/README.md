@@ -43,3 +43,23 @@ Notes:
 - `gembabench_server_totals.csv`: these totals include a few short check requests made before the runs, so they differ slightly from `gembabench_tokens.csv`. The two engines draft different lengths, so their acceptance rates are not directly comparable.
 - `gufo_speed.csv`: TTFT comes from the server log. Gufo sends an empty first event at once, which the benchmark client counts as the first token, so the client's TTFT and TPOT are left out. No acceptance rate is given at concurrency 8, where the drafter is almost never used.
 - `gufo_long_context.csv` and `gufo_concurrent_requests.csv`: every row is a single run. In the second file, the short requests have about 440 or about 7,800 input tokens.
+
+## Faster prefill on Gufo (PREFILL.md)
+
+| File | Used in | Contents |
+|---|---|---|
+| `prefill_breakdown.csv` | PREFILL.md Fig. 1, Section 2 | Time split of one 2,048-token prefill pass at two depths, before the patches |
+| `prefill_kernel_variants.csv` | PREFILL.md Fig. 3, Section 4 | Change in the time of one global attention layer for each kernel variant |
+| `prefill_long_context.csv` | PREFILL.md Fig. 5, Section 4 | Read time of every run, before and after the patches |
+| `prefill_resume.csv`, `prefill_disk_cache_size.csv` | PREFILL.md Section 5 | Time to first token after a date change or restart; disk use per conversation |
+| `prefill_power_modes.csv`, `prefill_power_temperature.csv` | PREFILL.md Fig. 7, Section 6 | The three power modes; GPU temperature per minute while reading 254K in Performance mode |
+| `prefill_other_sessions.csv` | PREFILL.md Section 7 | Generation of other sessions while a long input is read |
+| `prefill_two_requests.csv` | PREFILL.md Section 7 | Total speed at concurrency 2 |
+
+Notes:
+
+- `prefill_kernel_variants.csv`: measured on one layer and 2,048 rows with synthetic KV, alternating between variants after warm-up. The original kernel takes 178 ms at 128K and 709 ms at 512K. Empty cells were not measured. Fig. 3 shows the middle of a range where a range is given.
+- `prefill_other_sessions.csv`: the 128K rows are means of three runs.
+- `prefill_power_modes.csv`: power, clock and temperature are read from the GPU driver once a second, leaving out the first 15 s of each read; energy covers the whole read. Power is package power (PPT), not power at the wall. The 254K Balanced value is the one in `prefill_long_context.csv`; it was not measured again.
+- `prefill_power_temperature.csv`: means over each minute. Minute 0 includes the start of the load.
+- `prefill_two_requests.csv`: 200 ShareGPT prompts, as in `gufo_speed.csv`. The values at concurrency 1, 4 and 8 in that file are from extension 0.2.0.

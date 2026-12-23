@@ -1,0 +1,5 @@
+engine,drafter,concurrency,prompts,completed,total_tok_s
+Gufo 0.44.0 + extension 2b067a3 (unpatched),DFlash-2,2,200,200,52.38
+Gufo 0.44.0 + extension 2b067a3 (unpatched),none,2,200,200,27.27
+llama.cpp b13499 HIP,draft length 4,2,200,200,31.99
+llama.cpp b13499 HIP,none,2,200,200,23.54

@@ -14,7 +14,13 @@ A new community extension runs Glimmer 1.5 on Gufo at up to 1M tokens with tool 
 
 **Full results: [GUFO.md](GUFO.md)**
 
-We have also published three unofficial [patches for the extension](patches/README.md). They cut the 512K read by a further 10% and keep a conversation from being reread when the date changes.
+## Update: faster prefill on Gufo (December 24, 2026)
+
+We then worked on the weak point, reading long inputs. **A 512K-token conversation now resumes in about 2 seconds instead of being read again for 29 minutes, even after a server restart or a date change.** The first read is 10% faster with bit-identical output. The article covers the profiling, eight kernel variants including the ones that failed, and the power modes of the EVO-X2. The three unofficial patches are in [patches/](patches/README.md).
+
+![Read time before and after](figures/prefill_fig5_result.png)
+
+**Full results: [PREFILL.md](PREFILL.md)**
 
 The rest of this page is the first round of measurements, published on December 21–22, with its original numbers.
 
@@ -271,8 +277,9 @@ By language, JavaScript (89.8%), Python (85.3%) and Rust (83.3%) were high, and 
 ## Files
 
 - `GUFO.md` — follow-up: Glimmer 1.5 on Gufo, with GembaBench
-- `figures/` — figures used in both articles (`gufo_*` for GUFO.md)
-- `scripts/make_figs.py`, `scripts/make_figs_gufo.py` — scripts that draw the figures
+- `PREFILL.md` — follow-up: faster prefill and a lasting KV cache on Gufo
+- `figures/` — figures used in the articles (`gufo_*` for GUFO.md, `prefill_*` for PREFILL.md)
+- `scripts/make_figs.py`, `scripts/make_figs_gufo.py`, `scripts/make_figs_prefill.py` — scripts that draw the figures
 - `data/` — measurement results (CSV)
 - `configs/` — launch settings used for the measurements (llama.cpp arguments, etc.)
 - `patches/` — unofficial patches for the Gufo extension (MIT license)

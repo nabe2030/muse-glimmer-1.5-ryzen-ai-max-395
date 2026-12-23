@@ -1,0 +1,5 @@
+long_input,patch_0002,runs,other_sessions_tok_s,longest_pause_s,long_input_read_time_s
+128K,no,3,12.8,0.5,303.0
+128K,yes,3,20.4,0.35,301.7
+254K,no,1,9.2,0.64,701.2
+254K,yes,1,18.6,0.51,687.0
