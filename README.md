@@ -14,6 +14,8 @@ A new community extension runs Glimmer 1.5 on Gufo at up to 1M tokens with tool 
 
 **Full results: [GUFO.md](GUFO.md)**
 
+We have also published three unofficial [patches for the extension](patches/README.md). They cut the 512K read by a further 10% and keep a conversation from being reread when the date changes.
+
 The rest of this page is the first round of measurements, published on December 21–22, with its original numbers.
 
 ## TL;DR
@@ -273,3 +275,4 @@ By language, JavaScript (89.8%), Python (85.3%) and Rust (83.3%) were high, and 
 - `scripts/make_figs.py`, `scripts/make_figs_gufo.py` — scripts that draw the figures
 - `data/` — measurement results (CSV)
 - `configs/` — launch settings used for the measurements (llama.cpp arguments, etc.)
+- `patches/` — unofficial patches for the Gufo extension (MIT license)

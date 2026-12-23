@@ -1,0 +1,18 @@
+diff --git a/runner.cpp b/runner.cpp
+index 00e996c..7de73f1 100644
+--- a/runner.cpp
++++ b/runner.cpp
+@@ -388,7 +388,12 @@ public:
+     double checkpoint_ms = 0.0;
+     Engine::PrefillControl control;
+     if (s.prefill_yield_groups() > 1) {
+-      control.groups = s.prefill_yield_groups();
++      // The host asks for one group per 512 tokens at most; between more of
++      // them the other sessions decode more often. A shorter pass gets fewer,
++      // as each adds a decode round to its prompt's time to first token.
++      const std::size_t pass = engine_->options().pass_rows;
++      control.groups = std::max(s.prefill_yield_groups(),
++                                (kLayerGroups * rows + pass - 1) / pass);
+       control.yield = [&s] { s.YieldPrefill(); };
+     }
+     control.cancelled = s.cancelled;

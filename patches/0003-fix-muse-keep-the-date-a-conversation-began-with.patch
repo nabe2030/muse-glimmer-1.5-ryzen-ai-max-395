@@ -1,0 +1,351 @@
+diff --git a/conversation_dates.cpp b/conversation_dates.cpp
+new file mode 100644
+index 0000000..d26dec7
+--- /dev/null
++++ b/conversation_dates.cpp
+@@ -0,0 +1,121 @@
++#include "conversation_dates.hpp"
++
++#include <algorithm>
++#include <fstream>
++#include <ios>
++#include <string_view>
++#include <system_error>
++#include <utility>
++
++namespace gufo::models::muse_glimmer {
++namespace {
++
++/// FNV-1a: the same in every process, unlike std::hash.
++class Hash {
++public:
++  void Add(std::string_view bytes) {
++    for (std::size_t size = bytes.size(), i = 0; i < 8; ++i, size >>= 8)
++      Byte(static_cast<std::uint8_t>(size));
++    for (const char c : bytes)
++      Byte(static_cast<std::uint8_t>(c));
++  }
++  void Byte(std::uint8_t byte) {
++    value_ = (value_ ^ byte) * 1099511628211ULL;
++  }
++  [[nodiscard]] std::uint64_t value() const { return value_; }
++
++private:
++  std::uint64_t value_{14695981039346656037ULL};
++};
++
++std::uint64_t Key(std::span<const ext::ChatMessage> messages) {
++  Hash hash;
++  for (const auto& message : messages) {
++    hash.Byte(static_cast<std::uint8_t>(message.role));
++    hash.Add(message.content);
++    for (const auto& image : message.images) {
++      if (image.bytes)
++        hash.Add({reinterpret_cast<const char*>(image.bytes->data()),
++                  image.bytes->size()});
++    }
++    if (message.role == ext::ChatRole::kUser)
++      break;
++  }
++  return hash.value();
++}
++
++bool IsDate(std::string_view text) {
++  if (text.size() != 10 || text[4] != '-' || text[7] != '-')
++    return false;
++  return std::ranges::count_if(
++             text, [](char c) { return c >= '0' && c <= '9'; }) == 8;
++}
++
++}  // namespace
++
++ConversationDates::ConversationDates(std::filesystem::path file,
++                                     std::size_t limit)
++    : file_(std::move(file)), limit_(std::max<std::size_t>(limit, 1)) {
++  if (file_.empty())
++    return;
++  std::ifstream in(file_);
++  std::uint64_t key = 0;
++  std::string date;
++  while (in >> std::hex >> key >> date) {
++    ++lines_;
++    if (IsDate(date))
++      Remember(key, date);
++  }
++}
++
++std::string ConversationDates::For(std::span<const ext::ChatMessage> messages,
++                                   const std::string& today) {
++  const std::uint64_t key = Key(messages);
++  const bool goes_on =
++      std::ranges::any_of(messages, [](const ext::ChatMessage& message) {
++        return message.role == ext::ChatRole::kAssistant;
++      });
++  const std::scoped_lock lock(mutex_);
++  const auto known = dates_.find(key);
++  if (known != dates_.end() && (goes_on || known->second == today))
++    return known->second;
++  Remember(key, today);
++  if (!file_.empty()) {
++    if (++lines_ > 2 * limit_) {
++      Rewrite();
++    } else {
++      std::ofstream out(file_, std::ios::app);
++      out << std::hex << key << ' ' << today << '\n';
++    }
++  }
++  return today;
++}
++
++void ConversationDates::Remember(std::uint64_t key, const std::string& date) {
++  const auto [at, added] = dates_.insert_or_assign(key, date);
++  if (!added)
++    std::erase(order_, key);
++  order_.push_back(key);
++  if (order_.size() > limit_) {
++    dates_.erase(order_.front());
++    order_.pop_front();
++  }
++}
++
++void ConversationDates::Rewrite() {
++  auto next = file_;
++  next += ".tmp";
++  {
++    std::ofstream out(next, std::ios::trunc);
++    for (const std::uint64_t key : order_)
++      out << std::hex << key << ' ' << dates_.at(key) << '\n';
++    if (!out.flush())
++      return;
++  }
++  std::error_code error;
++  std::filesystem::rename(next, file_, error);
++  if (!error)
++    lines_ = order_.size();
++}
++
++}  // namespace gufo::models::muse_glimmer
+diff --git a/conversation_dates.hpp b/conversation_dates.hpp
+new file mode 100644
+index 0000000..c45801c
+--- /dev/null
++++ b/conversation_dates.hpp
+@@ -0,0 +1,45 @@
++#ifndef GUFO_MODELS_MUSE_GLIMMER_CONVERSATION_DATES_HPP_
++#define GUFO_MODELS_MUSE_GLIMMER_CONVERSATION_DATES_HPP_
++
++#include <cstddef>
++#include <cstdint>
++#include <deque>
++#include <filesystem>
++#include <gufo/ext/text.hpp>
++#include <mutex>
++#include <span>
++#include <string>
++#include <unordered_map>
++
++namespace gufo::models::muse_glimmer {
++
++/// The date each conversation began. The system message opens with the date, so
++/// a new one would make a conversation that goes on past midnight be read again
++/// from its first tokens. A conversation is known by its messages up to the
++/// first one of the user, and a request without a reply in it begins one.
++class ConversationDates {
++public:
++  /// `file`, if not empty, keeps the dates across restarts. It is only an aid:
++  /// without it, or when it cannot be read or written, a conversation takes the
++  /// date of its next request.
++  explicit ConversationDates(std::filesystem::path file = {},
++                             std::size_t limit = 4096);
++
++  [[nodiscard]] std::string For(std::span<const ext::ChatMessage> messages,
++                                const std::string& today);
++
++private:
++  void Remember(std::uint64_t key, const std::string& date);
++  void Rewrite();
++
++  std::filesystem::path file_;
++  std::size_t limit_;
++  std::size_t lines_{0};
++  std::mutex mutex_;
++  std::unordered_map<std::uint64_t, std::string> dates_;
++  std::deque<std::uint64_t> order_;  ///< Oldest first.
++};
++
++}  // namespace gufo::models::muse_glimmer
++
++#endif  // GUFO_MODELS_MUSE_GLIMMER_CONVERSATION_DATES_HPP_
+diff --git a/extension.cmake b/extension.cmake
+index c655e76..9eff896 100644
+--- a/extension.cmake
++++ b/extension.cmake
+@@ -6,6 +6,7 @@ gufo_extension_target(
+   SOURCES
+     chat_template.cpp
+     config.cpp
++    conversation_dates.cpp
+     draft_policy.cpp
+     draft_weights.cpp
+     output_stream.cpp
+@@ -114,6 +115,7 @@ endfunction()
+ 
+ _muse_glimmer_test(chat_template)
+ _muse_glimmer_test(config)
++_muse_glimmer_test(conversation_dates)
+ _muse_glimmer_test(draft_policy)
+ _muse_glimmer_test(gguf gufo_muse_glimmer_reference)
+ _muse_glimmer_test(output_stream)
+diff --git a/extension.json b/extension.json
+index 1a4cc97..0fee9f2 100644
+--- a/extension.json
++++ b/extension.json
+@@ -40,6 +40,7 @@
+     "muse_glimmer_output_stream_test": {"requires": ["testing"], "role": "test"},
+     "muse_glimmer_tokenizer_test":  {"requires": ["testing"], "role": "test"},
+     "muse_glimmer_config_test":     {"requires": ["testing"], "role": "test"},
++    "muse_glimmer_conversation_dates_test": {"requires": ["testing"], "role": "test"},
+     "muse_glimmer_vision_test":     {"requires": ["testing"], "role": "test"},
+     "muse_glimmer_vision_encoder_test": {"requires": ["hip", "testing"], "role": "test"},
+     "muse_glimmer_vision_probe":    {"requires": ["hip", "testing"], "role": "test"},
+diff --git a/runner.cpp b/runner.cpp
+index 7de73f1..6cf8ae4 100644
+--- a/runner.cpp
++++ b/runner.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "cache_adapter.hpp"
+ #include "chat_template.hpp"
++#include "conversation_dates.hpp"
+ #include "draft_policy.hpp"
+ #include "draft_weights.hpp"
+ #include "engine.hpp"
+@@ -146,13 +147,15 @@ public:
+   /// `vision` is null for a model without an image encoder.
+   Runner(std::shared_ptr<Engine> engine, std::unique_ptr<Tokenizer> tokenizer,
+          std::unique_ptr<vision::Encoder> vision, cache::Identity identity,
+-         bool durable, std::string model_id)
++         bool durable, std::string model_id,
++         std::filesystem::path dates_file)
+       : engine_(std::move(engine)),
+         vision_(std::move(vision)),
+         tokenizer_(std::move(tokenizer)),
+         identity_(std::move(identity)),
+         durable_(durable),
+         model_id_(std::move(model_id)),
++        dates_(std::move(dates_file)),
+         start_(Special("<|start|>")),
+         message_(Special("<|message|>")),
+         eom_(Special("<|eom|>")),
+@@ -534,10 +537,10 @@ private:
+       return {};
+     return request.tools;
+   }
+-  static RenderedPrompt Render(const ext::ChatRequest& request) {
++  [[nodiscard]] RenderedPrompt Render(const ext::ChatRequest& request) const {
+     const auto tools = Tools(request);
+     auto options = ResolveChatOptions(request.reasoning, !tools.empty());
+-    options.current_date = Today();
++    options.current_date = dates_.For(request.messages, Today());
+     options.response_schema = ResponseSchema(request.response_format_json,
+                                              request.response_format_responses);
+     return RenderChat(request.messages, tools, options);
+@@ -951,6 +954,7 @@ private:
+   cache::Identity identity_;
+   bool durable_;
+   std::string model_id_;
++  mutable ConversationDates dates_;
+   TokenId start_, message_, eom_, eot_, end_of_text_;
+   std::vector<TokenId> close_thought_, close_into_answer_;
+   vision::ImageTokens image_tokens_;
+@@ -1082,6 +1086,10 @@ std::shared_ptr<ext::TextModelRunner> CreateMuseGlimmerRunner(
+       return fail("the model's context is " +
+                   std::to_string(config.context_length) + " tokens");
+     const bool durable = !options.disk_cache.directory.empty();
++    const std::filesystem::path dates_file =
++        durable ? std::filesystem::path(options.disk_cache.directory) /
++                      "muse-glimmer-dates.txt"
++                : std::filesystem::path();
+     std::string artifact;
+     if (durable) {
+       const auto& given = options.disk_cache;
+@@ -1121,7 +1129,8 @@ std::shared_ptr<ext::TextModelRunner> CreateMuseGlimmerRunner(
+     auto identity = Identity(*engine, artifact);
+     return std::make_shared<Runner>(std::move(engine), std::move(tokenizer),
+                                     std::move(vision), std::move(identity),
+-                                    durable, std::move(model_id));
++                                    durable, std::move(model_id),
++                                    std::move(dates_file));
+   } catch (const std::exception& exception) {
+     return fail(exception.what());
+   }
+diff --git a/tests/conversation_dates_test.cpp b/tests/conversation_dates_test.cpp
+new file mode 100644
+index 0000000..14b8553
+--- /dev/null
++++ b/tests/conversation_dates_test.cpp
+@@ -0,0 +1,64 @@
++#include "conversation_dates.hpp"
++
++#include <unistd.h>
++
++#include <filesystem>
++#include <string>
++#include <vector>
++
++#include "check.hpp"
++
++using gufo::ext::ChatMessage;
++using gufo::ext::ChatRole;
++using gufo::models::muse_glimmer::ConversationDates;
++
++int main() {
++  const std::string first = "2026-12-23";
++  const std::string second = "2026-12-24";
++  const std::vector<ChatMessage> begun{{ChatRole::kSystem, "Be brief."},
++                                       {ChatRole::kUser, "Hello"}};
++  auto going = begun;
++  going.emplace_back(ChatRole::kAssistant, "Hi");
++  going.emplace_back(ChatRole::kUser, "And now?");
++  const std::vector<ChatMessage> other{{ChatRole::kSystem, "Be brief."},
++                                       {ChatRole::kUser, "Bye"},
++                                       {ChatRole::kAssistant, "Bye"},
++                                       {ChatRole::kUser, "Wait"}};
++  const auto file = std::filesystem::temp_directory_path() /
++                    ("muse-dates-" + std::to_string(getpid()));
++  std::filesystem::remove(file);
++  {
++    ConversationDates dates(file);
++    CHECK(dates.For(begun, first) == first);
++    CHECK(dates.For(going, second) == first);  // it goes on
++    CHECK(dates.For(other, second) == second);  // not seen before
++  }
++  {
++    ConversationDates dates(file);  // after a restart
++    CHECK(dates.For(going, second) == first);
++    CHECK(dates.For(begun, second) == second);  // a new one, the same words
++    CHECK(dates.For(going, second) == second);
++  }
++  {
++    // Forgets the oldest, and the file stays short.
++    ConversationDates dates(file, 4);
++    for (int i = 0; i < 100; ++i)
++      (void)dates.For(std::vector<ChatMessage>{{ChatRole::kUser,
++                                                std::to_string(i)}},
++                      first);
++    CHECK(std::filesystem::file_size(file) <= 9 * 28);
++    CHECK(dates.For(going, first) == first);
++  }
++  {
++    ConversationDates dates;  // no file
++    CHECK(dates.For(begun, first) == first);
++    CHECK(dates.For(going, second) == first);
++  }
++  {
++    ConversationDates dates("/nonexistent/dates");  // cannot be written
++    CHECK(dates.For(begun, first) == first);
++    CHECK(dates.For(going, second) == first);
++  }
++  std::filesystem::remove(file);
++  return 0;
++}
