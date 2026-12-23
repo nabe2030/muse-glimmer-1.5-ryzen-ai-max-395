@@ -1,0 +1,9 @@
+engine,drafter,min_p,context_setting,length_label,prompt_tokens,output_tokens,passkeys_found,time_to_first_token_s,prefill_tok_s,decode_tok_s,gpu_memory_after_start_gib,in_article_table
+Gufo 0.44.0 + extension 0.2.0,DFlash-2,0.05,557056,32K,31303,898,3/3,51.03,613.4,31.94,18.84,yes
+Gufo 0.44.0 + extension 0.2.0,DFlash-2,0.05,557056,128K,127419,2644,3/3,262.90,484.7,51.63,18.84,yes
+Gufo 0.44.0 + extension 0.2.0,DFlash-2,0.05,557056,254K,253655,2253,3/3,662.16,383.1,46.95,18.84,yes
+Gufo 0.44.0 + extension 0.2.0,DFlash-2,0.05,557056,512K,511994,1057,3/3,1909.21,268.2,17.29,18.84,yes
+Gufo 0.44.0 + extension 0.2.0,none,0.05,557056,32K,31303,2499,3/3,51.50,607.9,14.92,16.91,no
+Gufo 0.44.0 + extension 0.2.0,none,0.05,557056,128K,127419,934,3/3,262.64,485.2,14.31,16.91,no
+Gufo 0.44.0 + extension 0.2.0,none,0.05,557056,254K,253655,1396,3/3,660.06,384.3,12.87,16.91,no
+Gufo 0.44.0 + extension 0.2.0,DFlash-2,0.05,1048576,1M,1040868,1580,3/3,6252.85,166.5,17.23,20.98,yes

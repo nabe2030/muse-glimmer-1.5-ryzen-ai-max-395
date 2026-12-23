@@ -2,9 +2,19 @@
 
 Meta released Muse Glimmer 1.5 (30B) on December 18, 2026, and social media quickly filled up with claims about how good it is for AI-assisted development. Our GPUs were busy, so the next day we started measuring it on the GMKtec EVO-X2, a mini PC built on the AMD Ryzen AI Max+ 395 (Strix Halo).
 
-On top of the lab's four standard axes (speed, Japanese, image reading and code editing), we looked at how it behaves behind a harness such as OpenCode and at long context up to 512K tokens, comparing three inference engines. Results from GembaBench, which measures the model on tasks close to real server operations, will follow in a separate write-up.
+On top of the lab's four standard axes (speed, Japanese, image reading and code editing), we looked at how it behaves behind a harness such as OpenCode and at long context up to 512K tokens, comparing three inference engines. Results from GembaBench, which measures the model on tasks close to real server operations, are in [GUFO.md](GUFO.md).
 
 > Japanese version (Qiita): https://qiita.com/nabe2030/items/614936362c08ba7be1b3
+
+## Update: Glimmer 1.5 on Gufo (December 23, 2026)
+
+A new community extension runs Glimmer 1.5 on Gufo at up to 1M tokens with tool calls, and it changes the speed picture below. **GembaBench, our benchmark of server-operations tasks, finished in 2 h 04 min, 37% less than on llama.cpp and faster than Qwen4-35B-A3B.** Reading 512K tokens dropped from about 46 to about 32 minutes.
+
+![GembaBench time](figures/gufo_fig1_gembabench.png)
+
+**Full results: [GUFO.md](GUFO.md)**
+
+The rest of this page is the first round of measurements, published on December 21–22, with its original numbers.
 
 ## TL;DR
 
@@ -74,9 +84,9 @@ Glimmer 1.5 is not yet among Gufo's officially supported models. Within two days
 - **Community Loom package**: an AMD precompiled-model package (Loom) that ran as-is on Gufo 0.42.0. Its prefill was the fastest of the three engines, about 540 tok/s at 32K (Section 5). However, a single request is capped at 262,144 tokens (fixed in both the package configuration and constants in the code), so it cannot reach 512K.
 - **Community Gufo extension**: reviewed by Gufo's maintainers and listed in their registry. Its source caps length at 32,768 by a code constant and rejects any request that contains tools. Since harnesses such as OpenCode cannot use it, we did not measure it.
 
-A third option, [franzmoca's Gufo extension](https://github.com/franzmoca/muse-glimmer-gufo-extension) (up to 1,048,576 tokens, with tool calls), appeared while we were finishing this article; we have not measured it yet.
+A third option, [franzmoca's Gufo extension](https://github.com/franzmoca/muse-glimmer-gufo-extension) (up to 1,048,576 tokens, with tool calls), appeared while we were finishing this article. We have since measured it, and it works with OpenCode: see [GUFO.md](GUFO.md).
 
-Dedicated engines like Gufo are not usable the moment a new model comes out. Until Gufo adds support, the way to run a new model is llama.cpp (Vulkan or HIP builds), which works with any model.
+Dedicated engines like Gufo are not usable the moment a new model comes out. Until support arrives, from Gufo itself or from a community extension, the way to run a new model is llama.cpp (Vulkan or HIP builds), which works with any model.
 
 ### What happened with vLLM (ROCm)
 
@@ -258,7 +268,8 @@ By language, JavaScript (89.8%), Python (85.3%) and Rust (83.3%) were high, and 
 
 ## Files
 
-- `figures/` — figures used in this article
-- `scripts/make_figs.py` — script that draws the figures
+- `GUFO.md` — follow-up: Glimmer 1.5 on Gufo, with GembaBench
+- `figures/` — figures used in both articles (`gufo_*` for GUFO.md)
+- `scripts/make_figs.py`, `scripts/make_figs_gufo.py` — scripts that draw the figures
 - `data/` — measurement results (CSV)
 - `configs/` — launch settings used for the measurements (llama.cpp arguments, etc.)

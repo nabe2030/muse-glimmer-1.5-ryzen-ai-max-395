@@ -24,3 +24,22 @@ Notes:
 - `long_context.csv`: the "256K" runs used about 254,000 tokens, to stay under the 262,144 limit of the Loom package. `prompt_tokens` has the exact counts.
 - `jamcqa.csv`: in the run without the drafter, one question timed out after 20 minutes and was asked again (correct). Counting the timeout as wrong gives 1,333 correct, 57.73%.
 - `jamcqa_quantization.csv`: confidence intervals use the normal approximation for paired differences. The sign test is exact and two-sided.
+
+## Follow-up on Gufo (GUFO.md)
+
+| File | Used in | Contents |
+|---|---|---|
+| `gembabench_runs.csv` | GUFO.md Fig. 1, Section 2 | Score and time of every run: 4 setups, 6 tasks, 3 runs each |
+| `gembabench_tokens.csv` | GUFO.md Fig. 2, Section 2 | Generated and reasoning tokens, steps and time split per run, for Glimmer 1.5 and Qwen4 on Gufo |
+| `gembabench_server_totals.csv` | GUFO.md Sections 2 and 5 | Prefill and generation speed and cache use from the server logs |
+| `gufo_speed.csv` | GUFO.md Fig. 3, Section 3 | Speed at concurrency 1, 4 and 8. The llama.cpp rows are in `speed.csv` |
+| `gufo_long_context.csv` | GUFO.md Fig. 4, Fig. 5, Section 5 | Long-context runs up to 1M tokens. The llama.cpp rows are in `long_context.csv` |
+| `gufo_concurrent_requests.csv` | GUFO.md Section 4 | Short requests sent alone, and while a 128K or 254K request was being read or answered |
+
+Notes:
+
+- `gembabench_runs.csv`: the tables in GUFO.md use the median of the three runs for each task. T3 has a second score for the plan revision (T3b), and its time covers both parts. Runs stopped by the watchdog count as runs. The Qwen4 and Flash-Next rows come from the December 12 article.
+- `gembabench_tokens.csv`: prefill is the time from the start of a step to its first token, generation is from the first token to the end of the stream, and other is the rest, mostly tool execution. One failed step of Glimmer 1.5 (T3, run 3) adds 492 s of generation time, but its tokens were not recorded.
+- `gembabench_server_totals.csv`: these totals include a few short check requests made before the runs, so they differ slightly from `gembabench_tokens.csv`. The two engines draft different lengths, so their acceptance rates are not directly comparable.
+- `gufo_speed.csv`: TTFT comes from the server log. Gufo sends an empty first event at once, which the benchmark client counts as the first token, so the client's TTFT and TPOT are left out. No acceptance rate is given at concurrency 8, where the drafter is almost never used.
+- `gufo_long_context.csv` and `gufo_concurrent_requests.csv`: every row is a single run. In the second file, the short requests have about 440 or about 7,800 input tokens.

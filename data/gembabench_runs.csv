@@ -1,0 +1,73 @@
+setup,task,run,score,max_score,plan_revision_score,plan_revision_max,time_s,report_written,stopped_by_watchdog
+Glimmer 1.5 + Gufo,T1,1,45,45,,,1089,yes,no
+Glimmer 1.5 + Gufo,T1,2,40,45,,,1064,yes,no
+Glimmer 1.5 + Gufo,T1,3,42,45,,,1054,yes,no
+Glimmer 1.5 + Gufo,T2,1,6,8,,,1407,yes,no
+Glimmer 1.5 + Gufo,T2,2,8,8,,,1379,yes,no
+Glimmer 1.5 + Gufo,T2,3,6,8,,,1498,yes,no
+Glimmer 1.5 + Gufo,T3,1,8,8,6,6,1326,yes,no
+Glimmer 1.5 + Gufo,T3,2,8,8,5,6,1632,yes,no
+Glimmer 1.5 + Gufo,T3,3,8,8,6,6,2358,yes,no
+Glimmer 1.5 + Gufo,T4,1,31,31,,,1644,yes,no
+Glimmer 1.5 + Gufo,T4,2,31,31,,,1507,yes,no
+Glimmer 1.5 + Gufo,T4,3,31,31,,,1730,yes,no
+Glimmer 1.5 + Gufo,T5,1,43,45,,,1378,yes,no
+Glimmer 1.5 + Gufo,T5,2,43,45,,,1313,yes,no
+Glimmer 1.5 + Gufo,T5,3,43,45,,,1198,yes,no
+Glimmer 1.5 + Gufo,T6,1,23,23,,,451,yes,no
+Glimmer 1.5 + Gufo,T6,2,23,23,,,286,yes,no
+Glimmer 1.5 + Gufo,T6,3,23,23,,,351,yes,no
+Glimmer 1.5 + llama.cpp HIP,T1,1,43,45,,,1999,yes,no
+Glimmer 1.5 + llama.cpp HIP,T1,2,40,45,,,1401,yes,no
+Glimmer 1.5 + llama.cpp HIP,T1,3,45,45,,,1946,yes,no
+Glimmer 1.5 + llama.cpp HIP,T2,1,8,8,,,2231,yes,no
+Glimmer 1.5 + llama.cpp HIP,T2,2,6,8,,,2325,yes,no
+Glimmer 1.5 + llama.cpp HIP,T2,3,8,8,,,2009,yes,no
+Glimmer 1.5 + llama.cpp HIP,T3,1,7,8,5,6,2155,yes,no
+Glimmer 1.5 + llama.cpp HIP,T3,2,7,8,3,6,2321,yes,no
+Glimmer 1.5 + llama.cpp HIP,T3,3,7,8,3,6,2994,yes,no
+Glimmer 1.5 + llama.cpp HIP,T4,1,31,31,,,2378,yes,no
+Glimmer 1.5 + llama.cpp HIP,T4,2,28,31,,,3268,yes,no
+Glimmer 1.5 + llama.cpp HIP,T4,3,28,31,,,2043,yes,no
+Glimmer 1.5 + llama.cpp HIP,T5,1,40,45,,,5618,no,yes
+Glimmer 1.5 + llama.cpp HIP,T5,2,43,45,,,2369,yes,no
+Glimmer 1.5 + llama.cpp HIP,T5,3,43,45,,,2375,yes,no
+Glimmer 1.5 + llama.cpp HIP,T6,1,23,23,,,521,yes,no
+Glimmer 1.5 + llama.cpp HIP,T6,2,23,23,,,596,yes,no
+Glimmer 1.5 + llama.cpp HIP,T6,3,23,23,,,611,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T1,1,43,45,,,1042,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T1,2,43,45,,,1719,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T1,3,42,45,,,767,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T2,1,6,8,,,2310,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T2,2,6,8,,,1393,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T2,3,6,8,,,2038,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T3,1,8,8,3,6,2617,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T3,2,8,8,3,6,2119,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T3,3,8,8,3,6,2906,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T4,1,31,31,,,1748,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T4,2,15,31,,,12323,yes,yes
+Qwen4-35B-A3B + Gufo 0.40.0,T4,3,31,31,,,2296,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T5,1,42,45,,,1042,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T5,2,41,45,,,1242,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T5,3,45,45,,,931,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T6,1,23,23,,,632,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T6,2,23,23,,,521,yes,no
+Qwen4-35B-A3B + Gufo 0.40.0,T6,3,23,23,,,436,yes,no
+Flash-Next + Strata 0.2.18,T1,1,45,45,,,1523,yes,no
+Flash-Next + Strata 0.2.18,T1,2,45,45,,,1894,yes,no
+Flash-Next + Strata 0.2.18,T1,3,40,45,,,1062,yes,no
+Flash-Next + Strata 0.2.18,T2,1,8,8,,,2318,yes,no
+Flash-Next + Strata 0.2.18,T2,2,8,8,,,1017,yes,no
+Flash-Next + Strata 0.2.18,T2,3,6,8,,,1513,yes,no
+Flash-Next + Strata 0.2.18,T3,1,8,8,3,6,2843,yes,no
+Flash-Next + Strata 0.2.18,T3,2,8,8,3,6,2262,yes,no
+Flash-Next + Strata 0.2.18,T3,3,8,8,4,6,3190,yes,no
+Flash-Next + Strata 0.2.18,T4,1,31,31,,,2197,yes,no
+Flash-Next + Strata 0.2.18,T4,2,31,31,,,6474,yes,no
+Flash-Next + Strata 0.2.18,T4,3,26,31,,,1711,yes,no
+Flash-Next + Strata 0.2.18,T5,1,42,45,,,2593,yes,no
+Flash-Next + Strata 0.2.18,T5,2,43,45,,,2598,yes,no
+Flash-Next + Strata 0.2.18,T5,3,43,45,,,2699,yes,no
+Flash-Next + Strata 0.2.18,T6,1,23,23,,,756,yes,no
+Flash-Next + Strata 0.2.18,T6,2,23,23,,,1217,yes,no
+Flash-Next + Strata 0.2.18,T6,3,23,23,,,661,yes,no

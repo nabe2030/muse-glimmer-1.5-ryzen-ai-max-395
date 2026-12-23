@@ -1,0 +1,17 @@
+request,long_request_length,long_request_state,prompt_tokens,output_tokens,passkeys_found,time_to_first_token_s,decode_tok_s,longest_pause_s
+short,,no other load,438,665,3/3,0.87,65.83,0.08
+short,,no other load,7801,291,3/3,12.26,37.01,0.08
+short,,no other load,438,527,3/3,0.85,65.26,0.08
+short,,no other load,7786,591,3/3,12.29,67.24,0.09
+short,128K,while reading,437,570,3/3,1.36,13.74,0.41
+short,128K,while reading,7792,658,3/3,13.21,10.19,3.03
+short,128K,while reading,436,247,3/3,2.3,5.11,0.48
+short,128K,while generating,439,763,3/3,1.0,38.18,0.11
+short,128K,while generating,7782,246,3/3,16.88,25.26,0.11
+long,128K,,127420,2432,3/3,307.06,19.74,0.87
+short,254K,while reading,437,229,3/3,3.65,5.81,0.47
+short,254K,while reading,7792,524,3/3,13.74,10.79,0.56
+short,254K,while reading,436,1190,3/3,4.47,10.37,0.64
+short,254K,while generating,439,239,3/3,0.93,22.91,0.13
+short,254K,while generating,7782,589,3/3,17.4,46.54,0.13
+long,254K,,253656,2264,3/3,706.51,17.54,0.89

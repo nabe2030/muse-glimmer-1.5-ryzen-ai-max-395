@@ -1,0 +1,7 @@
+engine,weights,drafter,concurrency,prompts,completed,output_tokens,total_tok_s,ttft_median_ms,ttft_p90_ms,draft_acceptance_pct,gpu_memory_after_start_gib
+Gufo 0.44.0 + extension 0.2.0,INT4 (safetensors),none,1,200,200,42774,14.57,394,1314,,14.42
+Gufo 0.44.0 + extension 0.2.0,INT4 (safetensors),none,4,200,200,42656,47.39,637,2198,,14.93
+Gufo 0.44.0 + extension 0.2.0,INT4 (safetensors),none,8,200,200,42782,75.66,649,2444,,15.61
+Gufo 0.44.0 + extension 0.2.0,INT4 (safetensors),DFlash-2,1,200,200,42943,31.15,397,1154,25.8,16.31
+Gufo 0.44.0 + extension 0.2.0,INT4 (safetensors),DFlash-2,4,200,200,42840,67.29,674,2583,43.5,17.06
+Gufo 0.44.0 + extension 0.2.0,INT4 (safetensors),DFlash-2,8,200,200,42924,76.19,659,2339,,18.05
