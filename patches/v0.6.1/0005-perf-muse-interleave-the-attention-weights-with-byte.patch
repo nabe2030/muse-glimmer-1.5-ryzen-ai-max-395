@@ -1,0 +1,72 @@
+From 7f2b5ef84a4c038f4e90d0a5901c4bb2ec48d4da Mon Sep 17 00:00:00 2001
+From: nabe2030 <nabe@gridtech.jp>
+Date: Thu, 24 Dec 2026 07:41:21 +0000
+Subject: [PATCH 5/7] perf(muse): interleave the attention weights with byte
+ permutations
+
+Adapted from gfx1151-wave.patch of LeoStehlik/skeptikal-strata (tag skeptikal-techie-v0.2.34-glimmer-1.5-gfx1151-r3, MIT).
+---
+ hip/attention.hip.cpp | 27 +++++++++++++++++++--------
+ 1 file changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/hip/attention.hip.cpp b/hip/attention.hip.cpp
+index 41ddcc1..259a247 100644
+--- a/hip/attention.hip.cpp
++++ b/hip/attention.hip.cpp
+@@ -134,6 +134,17 @@ struct TileLoader<true> {
+   }
+ };
+ 
++/// Exchanges a value with the lane 16 away. Every lane of a wave takes part,
++/// so a fixed permutation of the two rows of lanes does, without LDS.
++__device__ __forceinline__ std::uint32_t AcrossHalves(std::uint32_t x) {
++  return __builtin_amdgcn_permlanex16(0U, x, 0x76543210U, 0xFEDCBA98U, false,
++                                      false);
++}
++__device__ __forceinline__ float AcrossHalves(float x) {
++  return __builtin_bit_cast(float,
++                            AcrossHalves(__builtin_bit_cast(std::uint32_t, x)));
++}
++
+ /// Attends one 16-key tile staged in LDS for 16 query heads of one row.
+ __device__ __forceinline__ void AttendTile(
+     const std::uint16_t (&s_k)[kKeyTile][kKStride],
+@@ -158,7 +169,7 @@ __device__ __forceinline__ void AttendTile(
+       score[l] = -INFINITY;
+     top = fmaxf(top, score[l]);
+   }
+-  top = fmaxf(top, __shfl_xor(top, 16, 32));
++  top = fmaxf(top, AcrossHalves(top));
+   const float decay = __builtin_amdgcn_exp2f(st->top - top);
+   st->top = top;
+   _Float16 mine[8];
+@@ -169,19 +180,19 @@ __device__ __forceinline__ void AttendTile(
+     sum += p;
+     mine[l] = static_cast<_Float16>(p);
+   }
+-  sum += __shfl_xor(sum, 16, 32);
++  sum += AcrossHalves(sum);
+   st->sum = fmaf(st->sum, decay, sum);
+   v16h weights;
+ #pragma unroll
+   for (std::uint32_t n = 0; n < 4; ++n) {
+     std::uint32_t own;
+     __builtin_memcpy(&own, &mine[2 * n], 4);
+-    const auto other =
+-        static_cast<std::uint32_t>(__shfl_xor(static_cast<int>(own), 16, 32));
+-    const std::uint32_t even = half == 0 ? own : other;
+-    const std::uint32_t odd = half == 0 ? other : own;
+-    const std::uint32_t words[2] = {(even & 0xFFFFU) | (odd << 16),
+-                                    (even >> 16) | (odd & 0xFFFF0000U)};
++    const std::uint32_t other = AcrossHalves(own);
++    // The even key's half first: bytes 0 to 3 of a selector name `own`'s.
++    const std::uint32_t order = half == 0 ? 0x05040100U : 0x01000504U;
++    const std::uint32_t words[2] = {
++        __builtin_amdgcn_perm(other, own, order),
++        __builtin_amdgcn_perm(other, own, order + 0x02020202U)};
+     _Float16 four[4];
+     __builtin_memcpy(four, words, 8);
+ #pragma unroll
+-- 
+2.43.0
+

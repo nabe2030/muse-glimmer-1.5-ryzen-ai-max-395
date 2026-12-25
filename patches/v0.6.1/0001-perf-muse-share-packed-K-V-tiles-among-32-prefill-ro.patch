@@ -1,0 +1,306 @@
+From b4325b574968e1509a03b894a223a01034733e2e Mon Sep 17 00:00:00 2001
+From: nabe2030 <nabe@gridtech.jp>
+Date: Wed, 23 Dec 2026 09:40:24 +0000
+Subject: [PATCH 1/7] perf(muse): share packed K/V tiles among 32 prefill rows
+---
+ hip/attention.hip.cpp    | 144 +++++++++++++++++++++++++++++++++++++--
+ tests/attention_test.cpp |  88 ++++++++++++++++++++++++
+ 2 files changed, 227 insertions(+), 5 deletions(-)
+
+diff --git a/hip/attention.hip.cpp b/hip/attention.hip.cpp
+index 67e39f3..41ddcc1 100644
+--- a/hip/attention.hip.cpp
++++ b/hip/attention.hip.cpp
+@@ -149,11 +149,12 @@ __device__ __forceinline__ void AttendTile(
+   for (std::uint32_t d = 0; d < kSlices; ++d)
+     score = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(Load(k + d * 16),
+                                                        query[d], score);
++  const bool inside = first >= from && first + kKeyTile <= to;
+   float top = st->top;
+ #pragma unroll
+   for (std::uint32_t l = 0; l < 8; ++l) {
+     const std::uint32_t key = first + 2 * l + half;
+-    if (key < from || key >= to)
++    if (!inside && (key < from || key >= to))
+       score[l] = -INFINITY;
+     top = fmaxf(top, score[l]);
+   }
+@@ -187,11 +188,18 @@ __device__ __forceinline__ void AttendTile(
+     for (std::uint32_t i = 0; i < 4; ++i)
+       weights[4 * n + i] = four[i];
+   }
+-  if (first >= from && first + kKeyTile <= to) {
++  // The maximum rarely moves after the first keys, and a decay of one changes
++  // no bit.
++  if (__builtin_amdgcn_ballot_w32(decay != 1.0F) != 0) {
++#pragma unroll
++    for (std::uint32_t d = 0; d < kSlices; ++d)
++      st->values[d] *= decay;
++  }
++  if (inside) {
+ #pragma unroll
+     for (std::uint32_t d = 0; d < kSlices; ++d)
+       st->values[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(
+-          Load(s_v[d * 16 + sub]), weights, st->values[d] * decay);
++          Load(s_v[d * 16 + sub]), weights, st->values[d]);
+   } else {
+     v8u keep;
+ #pragma unroll
+@@ -205,7 +213,7 @@ __device__ __forceinline__ void AttendTile(
+       const v16h kept = __builtin_bit_cast(
+           v16h, __builtin_bit_cast(v8u, Load(s_v[d * 16 + sub])) & keep);
+       st->values[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(
+-          kept, weights, st->values[d] * decay);
++          kept, weights, st->values[d]);
+     }
+   }
+ }
+@@ -522,12 +530,138 @@ __global__ void __launch_bounds__(kThreads, 2) WholeKernel(AttentionArgs a) {
+   }
+ }
+ 
++/// Prefill over a packed cache without a window: a block of `kWide` waves, one
++/// per row, shares each K/V tile, so a tile is read and expanded once per
++/// `kWide` rows. A stage is kWide / 16 tiles, and a thread expands one word of
++/// K or of V of one of them. The first `skip` blocks are left out.
++template<std::uint32_t kWide>
++__global__ void __launch_bounds__(kWide* kLanes, 2)
++    WideKernel(AttentionArgs a, std::uint32_t skip) {
++  constexpr std::uint32_t kTiles = kWide / 16;
++  __shared__ std::uint16_t s_k[2][kTiles][kKeyTile][kKStride];
++  __shared__ std::uint16_t s_v[2][kTiles][kHeadDim][kVStride];
++  const std::uint32_t row_blocks = (a.rows + kWide - 1) / kWide;
++  const std::uint32_t row0 = ((blockIdx.x + skip) % row_blocks) * kWide;
++  const std::uint32_t kv = (blockIdx.x + skip) / row_blocks;
++  const std::uint32_t tid = threadIdx.x;
++  const std::uint32_t lane = tid % kLanes;
++  const std::uint32_t sub = lane % 16;
++  const std::uint32_t half = lane / 16;
++  const std::uint32_t row = row0 + tid / kLanes;
++  const bool live = row < a.rows;
++  const std::uint32_t last_row = min(row0 + kWide - 1, a.rows - 1);
++  const std::uint32_t end_tile = (a.first_position + last_row + kKeyTile) / kKeyTile;
++  const std::uint32_t stages = (end_tile + kTiles - 1) / kTiles;
++  const std::uint32_t to = a.first_position + (live ? row : last_row) + 1;
++
++  v16h query[kSlices];
++  State st;
++  st.top = -INFINITY;
++  st.sum = 0.0F;
++  const std::uint16_t* q_ptr =
++      a.q + ((std::size_t{live ? row : 0} * a.kv_heads + kv) * kShare + sub) * kHeadDim;
++#pragma unroll
++  for (std::uint32_t d = 0; d < kSlices; ++d) {
++    st.values[d] = v8f{0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
++    query[d] = Load(q_ptr + d * 16);
++  }
++
++  // This thread's word: values of 8 components of one key.
++  const std::uint32_t word = tid % 256;
++  const bool is_v = (tid / 256) % 2 != 0;
++  const std::uint32_t mine = tid / 512;
++  const std::uint32_t slot = word >> 4U;
++  const std::uint32_t chunk = word & 15U;
++  const std::uint32_t* const codes = reinterpret_cast<const std::uint32_t*>(is_v ? a.cache.v : a.cache.k);
++  const std::uint32_t* const metas = is_v ? a.cache.v_meta : a.cache.k_meta;
++  std::uint32_t code = 0;
++  std::uint32_t meta = 0;
++  const auto fetch = [&](std::uint32_t stage) {
++    const std::size_t tb = std::size_t{(stage * kTiles + mine) % a.cache.ring_tiles} * a.kv_heads + kv;
++    code = codes[tb * 256 + word];
++    meta = metas[tb * 64 + (word >> 2U)];
++  };
++  const auto commit = [&](std::uint32_t at) {
++    const float s = Half(static_cast<std::uint16_t>(meta));
++    const float o = Half(static_cast<std::uint16_t>(meta >> 16U));
++    const auto value = [&](std::uint32_t i) {
++      return std::uint32_t{__builtin_bit_cast(std::uint16_t, SaturateToHalf((static_cast<float>((code >> (4U * i)) & 15U) + o) * s))};
++    };
++    if (is_v) {
++#pragma unroll
++      for (std::uint32_t i = 0; i < 8; ++i) {
++        const std::uint32_t j = i ^ (chunk & 7U);
++        s_v[at][mine][chunk * 8 + j][slot] = static_cast<std::uint16_t>(value(j));
++      }
++    } else {
++      const v4u four{value(0) | (value(1) << 16), value(2) | (value(3) << 16), value(4) | (value(5) << 16), value(6) | (value(7) << 16)};
++      *reinterpret_cast<v4u*>(&s_k[at][mine][slot][chunk * 8]) = four;
++    }
++  };
++  fetch(0);
++  commit(0);
++  if (stages > 1)
++    fetch(1);
++  for (std::uint32_t stage = 0; stage < stages; ++stage) {
++    const std::uint32_t at = stage & 1U;
++    __syncthreads();
++    if (stage + 1 < stages)
++      commit(at ^ 1U);
++    if (stage + 2 < stages)
++      fetch(stage + 2);
++    __builtin_amdgcn_sched_barrier(0);
++#pragma unroll
++    for (std::uint32_t t = 0; t < kTiles; ++t) {
++      const std::uint32_t first = (stage * kTiles + t) * kKeyTile;
++      if (live && first < to)
++        AttendTile(s_k[at][t], s_v[at][t], query, &st, first, 0, to);
++    }
++  }
++  if (!live)
++    return;
++  const std::size_t base = ((std::size_t{row} * a.kv_heads + kv) * kShare + sub) * kHeadDim;
++#pragma unroll
++  for (std::uint32_t d = 0; d < kSlices; ++d) {
++#pragma unroll
++    for (std::uint32_t l = 0; l < 8; ++l) {
++      const std::size_t to_at = base + d * 16 + 2 * l + half;
++      a.out[to_at] = st.values[d][l] / st.sum * Sigmoid(a.gate[to_at]);
++    }
++  }
++}
++
++/// Workgroup processors, each of which holds one block of 32 waves.
++std::uint32_t Processors() {
++  static const std::uint32_t count = [] {
++    int device = 0;
++    int processors = 0;
++    if (hipGetDevice(&device) != hipSuccess ||
++        hipDeviceGetAttribute(&processors,
++                              hipDeviceAttributeMultiprocessorCount,
++                              device) != hipSuccess)
++      processors = 0;
++    return static_cast<std::uint32_t>(max(processors, 1));
++  }();
++  return count;
++}
++
+ }  // namespace
+ 
+ void Attention(const AttentionArgs& a, hipStream_t stream) {
+   if (a.rows > kMaxGemvRows) {
+     const std::uint32_t row_blocks = (a.rows + kWaves - 1) / kWaves;
+-    if (a.cache.packed)
++    if (a.cache.packed && a.window == 0) {
++      // Whole rounds of the largest blocks. Those left over would leave most of
++      // the GPU idle, so they run as twice as many of half the size.
++      const std::uint32_t blocks = (a.rows + 31) / 32 * a.kv_heads;
++      const std::uint32_t whole =
++          a.rows % 32 == 0 ? blocks / Processors() * Processors() : blocks;
++      if (whole != 0)
++        WideKernel<32><<<whole, 32 * kLanes, 0, stream>>>(a, 0);
++      if (whole != blocks)
++        WideKernel<16>
++            <<<2 * (blocks - whole), 16 * kLanes, 0, stream>>>(a, 2 * whole);
++    } else if (a.cache.packed)
+       WholeKernel<true><<<row_blocks * a.kv_heads, kThreads, 0, stream>>>(a);
+     else
+       WholeKernel<false><<<row_blocks * a.kv_heads, kThreads, 0, stream>>>(a);
+diff --git a/tests/attention_test.cpp b/tests/attention_test.cpp
+index 12bc8be..86fe78d 100644
+--- a/tests/attention_test.cpp
++++ b/tests/attention_test.cpp
+@@ -297,6 +297,93 @@ void TestPackedInt4(std::mt19937& random) {
+   }
+ }
+ 
++/// Wide passes over a packed cache share tiles among 32 or 16 rows, depending on
++/// how many blocks fill the GPU. They must give the bits of the binary16 path,
++/// which shares them among 8.
++void TestWidePacked(std::mt19937& random) {
++  constexpr std::uint32_t kTiles = 192;
++  constexpr std::uint32_t kPositions = kTiles * rocm::kKeyTile;
++  constexpr std::size_t kKvRow = std::size_t{kKvHeads} * rocm::kHeadDim;
++  constexpr std::size_t kQRow = kKvRow * rocm::kShare;
++  constexpr std::size_t kGroups =
++      std::size_t{kPositions} * kKvHeads * rocm::kKvGroups;
++  std::normal_distribution<float> normal;
++  const auto floats = [&](std::size_t count) {
++    std::vector<float> out(count);
++    for (float& value : out)
++      value = normal(random);
++    return out;
++  };
++  const Device<float> k_raw(floats(kPositions * kKvRow));
++  const Device<float> v_raw(floats(kPositions * kKvRow));
++  const Device<std::uint16_t> k_f16(
++      std::vector<std::uint16_t>(kPositions * kKvRow));
++  const Device<std::uint16_t> v_f16(
++      std::vector<std::uint16_t>(kPositions * kKvRow));
++  const Device<std::uint32_t> k_p4(std::vector<std::uint32_t>(kGroups * 4));
++  const Device<std::uint32_t> v_p4(std::vector<std::uint32_t>(kGroups * 4));
++  const Device<std::uint32_t> k_meta{std::vector<std::uint32_t>(kGroups)};
++  const Device<std::uint32_t> v_meta{std::vector<std::uint32_t>(kGroups)};
++  const rocm::KvView f16_view{
++      .k = k_f16.data, .v = v_f16.data, .ring_tiles = kTiles};
++  const rocm::KvView p4_view{.k = reinterpret_cast<std::uint16_t*>(k_p4.data),
++                             .v = reinterpret_cast<std::uint16_t*>(v_p4.data),
++                             .ring_tiles = kTiles,
++                             .k_meta = k_meta.data,
++                             .v_meta = v_meta.data,
++                             .packed = true};
++  for (const rocm::KvView& view : {f16_view, p4_view})
++    rocm::PrepareAttention({.q = nullptr,
++                            .k = k_raw.data,
++                            .v = v_raw.data,
++                            .q_out = nullptr,
++                            .cache = view,
++                            .rows = kPositions,
++                            .heads = 0,
++                            .kv_heads = kKvHeads,
++                            .first_position = 0,
++                            .eps = 1e-6F,
++                            .qk_scale = 1.0F,
++                            .q_gain = nullptr,
++                            .k_gain = nullptr,
++                            .turns = nullptr,
++                            .int4_kv = true},
++                           nullptr);
++  constexpr std::uint32_t kMostRows = 2048;
++  std::vector<std::uint16_t> q_host(kMostRows * kQRow);
++  for (auto& value : q_host)
++    value = Half(normal(random));
++  const Device<std::uint16_t> q(q_host);
++  const Device<float> gate(floats(kMostRows * kQRow));
++  for (const std::uint32_t rows : {17U, 33U, 64U, 320U, 352U, 1000U, 2048U}) {
++    for (const std::uint32_t first : {0U, 5U, 1000U}) {
++      const auto run = [&](const rocm::KvView& view) {
++        const Device<float> out(std::vector<float>(rows * kQRow, 0.0F));
++        rocm::Attention({.q = q.data,
++                         .gate = gate.data,
++                         .cache = view,
++                         .out = out.data,
++                         .partials = nullptr,
++                         .rows = rows,
++                         .kv_heads = kKvHeads,
++                         .first_position = first,
++                         .window = 0,
++                         .segments = rocm::kGlobalSegments},
++                        nullptr);
++        return out.Read();
++      };
++      const auto want = run(f16_view);
++      const auto got = run(p4_view);
++      const bool same = std::memcmp(got.data(), want.data(),
++                                    got.size() * sizeof(float)) == 0;
++      if (!same)
++        std::fprintf(stderr, "wide packed: %u rows at %u differ\n", rows,
++                     first);
++      CHECK(same);
++    }
++  }
++}
++
+ }  // namespace
+ 
+ int main() {
+@@ -305,6 +392,7 @@ int main() {
+     return 77;
+   std::mt19937 random(5);
+   TestPackedInt4(random);
++  TestWidePacked(random);
+   std::normal_distribution<float> normal;
+   const auto halves = [&](std::size_t count, float size) {
+     std::vector<std::uint16_t> out(count);
+-- 
+2.43.0
+

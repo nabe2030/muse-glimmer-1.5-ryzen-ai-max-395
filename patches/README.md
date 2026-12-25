@@ -1,5 +1,7 @@
 # Patches for the Glimmer 1.5 extension for Gufo
 
+> **Using extension 0.6.1?** Take the seven patches in [v0.6.1/](v0.6.1/README.md) instead. They include updated versions of the three below and add tree speculative decoding. The patches on this page are for 0.6.0.
+
 Three patches for [franzmoca/muse-glimmer-gufo-extension](https://github.com/franzmoca/muse-glimmer-gufo-extension) 0.6.0. They shorten the first read of a long prompt, keep other sessions responsive during that read, and stop a conversation from being reread when the date changes.
 
 **These are unofficial patches.** They are not made or endorsed by the author of the extension. Please do not report problems with a patched build to the extension's repository. The idea behind 0002 is proposed there in [issue #23](https://github.com/franzmoca/muse-glimmer-gufo-extension/issues/23); 0001 and 0003 have not been proposed.

@@ -1,0 +1,1160 @@
+From 1528b5c438d5a6da6666c3dbed0f81d578a8e9a1 Mon Sep 17 00:00:00 2001
+From: nabe2030 <nabe@gridtech.jp>
+Date: Thu, 24 Dec 2026 18:15:28 +0000
+Subject: [PATCH 6/7] perf(muse): evaluate a tree of drafts with the bits of single
+ tokens
+
+Rows of a run may form a tree. Each row's K/V stays in the slot of its
+row, is rotated for its depth, and the tiles from the first row on are
+gathered per row with every ancestor at its own position's slot, so that
+the arithmetic is that of one token at a time. KeepPath moves the rows of
+the accepted path to consecutive positions. Nothing uses it yet; plain
+runs keep their kernels, bits and speed.
+---
+ hip/attention.hip.cpp    | 269 +++++++++++++++++++++++++++++++++++----
+ hip/executor.cpp         | 134 ++++++++++++-------
+ hip/executor.hpp         |  11 +-
+ hip/layers.hip.cpp       |  48 ++++++-
+ hip/layers.hpp           |  33 +++++
+ hip/state_copy.hip.cpp   |  51 ++++++++
+ hip/state_copy.hpp       |  10 ++
+ tests/attention_test.cpp | 149 +++++++++++++++++++++-
+ tests/executor_test.cpp  |  65 +++++++++-
+ tests/tree_shapes.hpp    |  39 ++++++
+ 10 files changed, 724 insertions(+), 85 deletions(-)
+ create mode 100644 tests/tree_shapes.hpp
+
+diff --git a/hip/attention.hip.cpp b/hip/attention.hip.cpp
+index 259a247..fb1eca4 100644
+--- a/hip/attention.hip.cpp
++++ b/hip/attention.hip.cpp
+@@ -145,21 +145,20 @@ __device__ __forceinline__ float AcrossHalves(float x) {
+                             AcrossHalves(__builtin_bit_cast(std::uint32_t, x)));
+ }
+ 
+-/// Attends one 16-key tile staged in LDS for 16 query heads of one row.
+-__device__ __forceinline__ void AttendTile(
+-    const std::uint16_t (&s_k)[kKeyTile][kKStride],
+-    const std::uint16_t (&s_v)[kHeadDim][kVStride],
+-    const v16h (&query)[kSlices], State* st, std::uint32_t first,
+-    std::uint32_t from, std::uint32_t to) {
++/// Attends the 16 keys from position `first` on for 16 query heads of one row.
++/// load_k(d) is components 16 d .. 16 d + 15 of the key of slot `sub`, and
++/// load_v(d) component 16 d + sub of the 16 values.
++template<class LoadK, class LoadV>
++__device__ __forceinline__ void AttendKeys(
++    const LoadK& load_k, const LoadV& load_v, const v16h (&query)[kSlices],
++    State* st, std::uint32_t first, std::uint32_t from, std::uint32_t to) {
+   const std::uint32_t lane = threadIdx.x % kLanes;
+-  const std::uint32_t sub = lane % 16;
+   const std::uint32_t half = lane / 16;
+-  const std::uint16_t* k = s_k[sub];
+   v8f score{0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+ #pragma unroll
+   for (std::uint32_t d = 0; d < kSlices; ++d)
+-    score = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(Load(k + d * 16),
+-                                                       query[d], score);
++    score =
++        __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(load_k(d), query[d], score);
+   const bool inside = first >= from && first + kKeyTile <= to;
+   float top = st->top;
+ #pragma unroll
+@@ -210,7 +209,7 @@ __device__ __forceinline__ void AttendTile(
+ #pragma unroll
+     for (std::uint32_t d = 0; d < kSlices; ++d)
+       st->values[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(
+-          Load(s_v[d * 16 + sub]), weights, st->values[d]);
++          load_v(d), weights, st->values[d]);
+   } else {
+     v8u keep;
+ #pragma unroll
+@@ -221,14 +220,26 @@ __device__ __forceinline__ void AttendTile(
+     }
+ #pragma unroll
+     for (std::uint32_t d = 0; d < kSlices; ++d) {
+-      const v16h kept = __builtin_bit_cast(
+-          v16h, __builtin_bit_cast(v8u, Load(s_v[d * 16 + sub])) & keep);
+-      st->values[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(
+-          kept, weights, st->values[d]);
++      const v16h kept =
++          __builtin_bit_cast(v16h, __builtin_bit_cast(v8u, load_v(d)) & keep);
++      st->values[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(kept, weights,
++                                                                 st->values[d]);
+     }
+   }
+ }
+ 
++/// The same for a tile staged in LDS.
++__device__ __forceinline__ void AttendTile(
++    const std::uint16_t (&s_k)[kKeyTile][kKStride],
++    const std::uint16_t (&s_v)[kHeadDim][kVStride],
++    const v16h (&query)[kSlices], State* st, std::uint32_t first,
++    std::uint32_t from, std::uint32_t to) {
++  const std::uint32_t sub = threadIdx.x % 16;
++  AttendKeys([&](std::uint32_t d) { return Load(s_k[sub] + d * 16); },
++             [&](std::uint32_t d) { return Load(s_v[d * 16 + sub]); }, query,
++             st, first, from, to);
++}
++
+ /// Task (row, kv head, segment), rows running fastest: the rows of a segment
+ /// read its keys together.
+ __global__ void __launch_bounds__(kThreads)
+@@ -377,6 +388,181 @@ __global__ void __launch_bounds__(kThreads, 2)
+   }
+ }
+ 
++/// Attends the tile from position `first` on for one row of a tree: the keys of
++/// the row's ancestors, wherever they are stored, take the places they would
++/// have after one another, so that every operation is that of a lone row.
++template<bool kPacked>
++__device__ __forceinline__ void AttendPathTile(
++    const KvView& c, std::uint32_t kv_heads, std::uint32_t kv,
++    std::uint32_t start, std::uint64_t path, const v16h (&query)[kSlices],
++    State* st, std::uint32_t first, std::uint32_t from, std::uint32_t to) {
++  const std::uint32_t sub = threadIdx.x % 16;
++  // The slot of a position; one past the row reads row 0's and is masked.
++  const auto slot_of = [&](std::uint32_t position) {
++    const std::uint32_t at =
++        position < start
++            ? position
++            : start + (static_cast<std::uint32_t>(
++                           path >> (4U * ((position - start) & 15U))) &
++                       15U);
++    return (at / kKeyTile % c.ring_tiles * kv_heads + kv) * kKeyTile +
++           at % kKeyTile;
++  };
++  const std::size_t key = slot_of(first + sub);
++  std::uint32_t slots[kKeyTile];
++#pragma unroll
++  for (std::uint32_t n = 0; n < kKeyTile; ++n)
++    slots[n] = slot_of(first + n);
++  if constexpr (kPacked) {
++    const auto value = [](std::uint32_t code, std::uint32_t at,
++                          std::uint32_t meta) {
++      return __builtin_bit_cast(
++          _Float16,
++          SaturateToHalf((static_cast<float>((code >> (4U * at)) & 15U) +
++                          Half(static_cast<std::uint16_t>(meta >> 16U))) *
++                         Half(static_cast<std::uint16_t>(meta))));
++    };
++    const auto* const k = reinterpret_cast<const std::uint32_t*>(c.k);
++    const auto* const v = reinterpret_cast<const std::uint32_t*>(c.v);
++    AttendKeys(
++        [&](std::uint32_t d) {
++          // Slice by slice: loads moved ahead of it would not fit in registers.
++          __builtin_amdgcn_sched_barrier(0);
++          const std::uint32_t meta = c.k_meta[key * kKvGroups + d / 2];
++          v16h out;
++#pragma unroll
++          for (std::uint32_t w = 0; w < 2; ++w) {
++            const std::uint32_t code = k[key * (kHeadDim / 8) + 2 * d + w];
++#pragma unroll
++            for (std::uint32_t i = 0; i < 8; ++i)
++              out[8 * w + i] = value(code, i, meta);
++          }
++          return out;
++        },
++        [&](std::uint32_t d) {
++          __builtin_amdgcn_sched_barrier(0);
++          v16h out;
++#pragma unroll
++          for (std::uint32_t n = 0; n < kKeyTile; ++n)
++            out[n] = value(
++                v[std::size_t{slots[n]} * (kHeadDim / 8) + 2 * d + sub / 8],
++                sub % 8, c.v_meta[std::size_t{slots[n]} * kKvGroups + d / 2]);
++          return out;
++        },
++        query, st, first, from, to);
++  } else {
++    AttendKeys(
++        [&](std::uint32_t d) { return Load(c.k + key * kHeadDim + d * 16); },
++        [&](std::uint32_t d) {
++          __builtin_amdgcn_sched_barrier(0);
++          v16h out;
++#pragma unroll
++          for (std::uint32_t n = 0; n < kKeyTile; ++n)
++            out[n] = __builtin_bit_cast(
++                _Float16, c.v[std::size_t{slots[n] / kKeyTile} * kTileValues +
++                              (d * 16 + sub) * kKeyTile + slots[n] % kKeyTile]);
++          return out;
++        },
++        query, st, first, from, to);
++  }
++}
++
++/// PartialSharedKernel for the rows of a tree. The tiles before the one that
++/// row 0 is in hold the same keys for every row, so the rows share them; each
++/// gathers the one or two after them for itself.
++template<bool kPacked>
++__global__ void __launch_bounds__(kThreads, 2)
++    PartialTreeKernel(AttentionArgs a, TreeRows tree,
++                      std::uint32_t first_segment, std::uint32_t segments) {
++  __shared__ std::uint16_t s_k[2][kKeyTile][kKStride];
++  __shared__ std::uint16_t s_v[2][kHeadDim][kVStride];
++
++  const std::uint32_t row_groups = (a.rows + kWaves - 1) / kWaves;
++  const std::uint32_t row0 = (blockIdx.x % row_groups) * kWaves;
++  const std::uint32_t kv = blockIdx.x / row_groups % a.kv_heads;
++  const std::uint32_t index = blockIdx.x / row_groups / a.kv_heads;
++  const std::uint32_t tid = threadIdx.x;
++  const std::uint32_t lane = tid % kLanes;
++  const std::uint32_t sub = lane % 16;
++  const std::uint32_t row = row0 + tid / kLanes;
++  const bool live = row < a.rows;
++  const std::uint32_t start = a.segments.Start(first_segment + index);
++  const std::uint32_t end = a.segments.Start(first_segment + index + 1);
++  const std::uint32_t position =
++      a.first_position + (live ? tree.Depth(row) : 0);
++  const std::uint32_t from = max(FirstKey(a, position), start);
++  const std::uint32_t to = min(position + 1, end);
++  const bool active = live && from < to;
++
++  v16h query[kSlices];
++  State st;
++  st.top = -INFINITY;
++  st.sum = 0.0F;
++  const std::uint16_t* q_ptr =
++      a.q + ((std::size_t{live ? row : 0} * a.kv_heads + kv) * kShare + sub) *
++                kHeadDim;
++#pragma unroll
++  for (std::uint32_t d = 0; d < kSlices; ++d) {
++    st.values[d] = v8f{0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
++    query[d] = Load(q_ptr + d * 16);
++  }
++
++  // No row's window begins before that of row 0.
++  const std::uint32_t own_tile = a.first_position / kKeyTile;
++  const std::uint32_t first_tile =
++      max(FirstKey(a, a.first_position), start) / kKeyTile;
++  const std::uint32_t end_tile = min(own_tile, end / kKeyTile);
++  if (first_tile < end_tile) {
++    TileLoader<kPacked> loader(a.cache, a.kv_heads, kv, tid);
++    loader.Fetch(first_tile);
++    loader.Commit(s_k[0], s_v[0]);
++    if (first_tile + 1 < end_tile)
++      loader.Fetch(first_tile + 1);
++    for (std::uint32_t tile = first_tile; tile < end_tile; ++tile) {
++      const std::uint32_t stage = (tile - first_tile) & 1U;
++      __syncthreads();
++      if (tile + 1 < end_tile)
++        loader.Commit(s_k[stage ^ 1U], s_v[stage ^ 1U]);
++      if (tile + 2 < end_tile)
++        loader.Fetch(tile + 2);
++      __builtin_amdgcn_sched_barrier(0);
++      const std::uint32_t first = tile * kKeyTile;
++      if (!active || first >= to || first + kKeyTile <= from)
++        continue;
++      AttendTile(s_k[stage], s_v[stage], query, &st, first, from, to);
++    }
++  }
++  if (!live)
++    return;
++  float* const out =
++      a.partials + ((std::size_t{row} * a.kv_heads + kv) * segments + index) *
++                       kPartialFloats;
++  if (!active) {
++    if (lane < 16) {
++      out[sub] = -INFINITY;
++      out[kShare + sub] = 0.0F;
++    }
++    return;
++  }
++  for (std::uint32_t first = max(own_tile * kKeyTile, start); first < to;
++       first += kKeyTile) {
++    if (first + kKeyTile > from)
++      AttendPathTile<kPacked>(a.cache, a.kv_heads, kv, a.first_position,
++                              tree.path[row], query, &st, first, from, to);
++  }
++  if (lane < 16) {
++    out[sub] = st.top;
++    out[kShare + sub] = st.sum;
++  }
++#pragma unroll
++  for (std::uint32_t d = 0; d < kSlices; ++d) {
++#pragma unroll
++    for (std::uint32_t l = 0; l < 8; ++l)
++      out[kPartialHead + sub * kHeadDim + d * 16 + 2 * l + lane / 16] =
++          st.values[d][l];
++  }
++}
++
+ /// One block per (row, kv head); a thread owns 8 components of one head.
+ __global__ void __launch_bounds__(kThreads)
+     MergeKernel(AttentionArgs a, std::uint32_t segments) {
+@@ -561,7 +747,8 @@ __global__ void __launch_bounds__(kWide* kLanes, 2)
+   const std::uint32_t row = row0 + tid / kLanes;
+   const bool live = row < a.rows;
+   const std::uint32_t last_row = min(row0 + kWide - 1, a.rows - 1);
+-  const std::uint32_t end_tile = (a.first_position + last_row + kKeyTile) / kKeyTile;
++  const std::uint32_t end_tile =
++      (a.first_position + last_row + kKeyTile) / kKeyTile;
+   const std::uint32_t stages = (end_tile + kTiles - 1) / kTiles;
+   const std::uint32_t to = a.first_position + (live ? row : last_row) + 1;
+ 
+@@ -570,7 +757,8 @@ __global__ void __launch_bounds__(kWide* kLanes, 2)
+   st.top = -INFINITY;
+   st.sum = 0.0F;
+   const std::uint16_t* q_ptr =
+-      a.q + ((std::size_t{live ? row : 0} * a.kv_heads + kv) * kShare + sub) * kHeadDim;
++      a.q + ((std::size_t{live ? row : 0} * a.kv_heads + kv) * kShare + sub) *
++                kHeadDim;
+ #pragma unroll
+   for (std::uint32_t d = 0; d < kSlices; ++d) {
+     st.values[d] = v8f{0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+@@ -583,12 +771,15 @@ __global__ void __launch_bounds__(kWide* kLanes, 2)
+   const std::uint32_t mine = tid / 512;
+   const std::uint32_t slot = word >> 4U;
+   const std::uint32_t chunk = word & 15U;
+-  const std::uint32_t* const codes = reinterpret_cast<const std::uint32_t*>(is_v ? a.cache.v : a.cache.k);
++  const std::uint32_t* const codes =
++      reinterpret_cast<const std::uint32_t*>(is_v ? a.cache.v : a.cache.k);
+   const std::uint32_t* const metas = is_v ? a.cache.v_meta : a.cache.k_meta;
+   std::uint32_t code = 0;
+   std::uint32_t meta = 0;
+   const auto fetch = [&](std::uint32_t stage) {
+-    const std::size_t tb = std::size_t{(stage * kTiles + mine) % a.cache.ring_tiles} * a.kv_heads + kv;
++    const std::size_t tb =
++        std::size_t{(stage * kTiles + mine) % a.cache.ring_tiles} * a.kv_heads +
++        kv;
+     code = codes[tb * 256 + word];
+     meta = metas[tb * 64 + (word >> 2U)];
+   };
+@@ -596,16 +787,21 @@ __global__ void __launch_bounds__(kWide* kLanes, 2)
+     const float s = Half(static_cast<std::uint16_t>(meta));
+     const float o = Half(static_cast<std::uint16_t>(meta >> 16U));
+     const auto value = [&](std::uint32_t i) {
+-      return std::uint32_t{__builtin_bit_cast(std::uint16_t, SaturateToHalf((static_cast<float>((code >> (4U * i)) & 15U) + o) * s))};
++      return std::uint32_t{__builtin_bit_cast(
++          std::uint16_t,
++          SaturateToHalf((static_cast<float>((code >> (4U * i)) & 15U) + o) *
++                         s))};
+     };
+     if (is_v) {
+ #pragma unroll
+       for (std::uint32_t i = 0; i < 8; ++i) {
+         const std::uint32_t j = i ^ (chunk & 7U);
+-        s_v[at][mine][chunk * 8 + j][slot] = static_cast<std::uint16_t>(value(j));
++        s_v[at][mine][chunk * 8 + j][slot] =
++            static_cast<std::uint16_t>(value(j));
+       }
+     } else {
+-      const v4u four{value(0) | (value(1) << 16), value(2) | (value(3) << 16), value(4) | (value(5) << 16), value(6) | (value(7) << 16)};
++      const v4u four{value(0) | (value(1) << 16), value(2) | (value(3) << 16),
++                     value(4) | (value(5) << 16), value(6) | (value(7) << 16)};
+       *reinterpret_cast<v4u*>(&s_k[at][mine][slot][chunk * 8]) = four;
+     }
+   };
+@@ -630,7 +826,8 @@ __global__ void __launch_bounds__(kWide* kLanes, 2)
+   }
+   if (!live)
+     return;
+-  const std::size_t base = ((std::size_t{row} * a.kv_heads + kv) * kShare + sub) * kHeadDim;
++  const std::size_t base =
++      ((std::size_t{row} * a.kv_heads + kv) * kShare + sub) * kHeadDim;
+ #pragma unroll
+   for (std::uint32_t d = 0; d < kSlices; ++d) {
+ #pragma unroll
+@@ -709,6 +906,32 @@ void Attention(const AttentionArgs& a, hipStream_t stream) {
+   CheckLaunch("Attention merge");
+ }
+ 
++void TreeAttention(const AttentionArgs& a, const TreeRows& tree,
++                   hipStream_t stream) {
++  if (a.rows != tree.rows)
++    throw std::invalid_argument("TreeAttention: another tree");
++  const std::uint32_t oldest = a.window != 0 && a.first_position + 1 > a.window
++                                   ? a.first_position + 1 - a.window
++                                   : 0;
++  const std::uint32_t first = a.segments.Of(oldest);
++  const std::uint32_t segments =
++      a.segments.Of(a.first_position + tree.deepest) - first + 1;
++  const std::uint32_t blocks =
++      (a.rows + kWaves - 1) / kWaves * a.kv_heads * segments;
++  if (a.cache.packed)
++    PartialTreeKernel<true>
++        <<<blocks, kThreads, 0, stream>>>(a, tree, first, segments);
++  else
++    PartialTreeKernel<false>
++        <<<blocks, kThreads, 0, stream>>>(a, tree, first, segments);
++  CheckLaunch("TreeAttention partials");
++  if (a.out_act.codes != nullptr && a.kv_heads == 2)
++    MergeQuantizeKernel<<<a.rows, kThreads, 0, stream>>>(a, segments);
++  else
++    MergeKernel<<<a.rows * a.kv_heads, kThreads, 0, stream>>>(a, segments);
++  CheckLaunch("TreeAttention merge");
++}
++
+ std::size_t AttentionPartialFloats(std::uint32_t kv_heads,
+                                    std::uint32_t max_keys,
+                                    const KeySegments& segments) {
+diff --git a/hip/executor.cpp b/hip/executor.cpp
+index cf8b189..0e05e32 100644
+--- a/hip/executor.cpp
++++ b/hip/executor.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include "hip/draft_layers.hpp"
+ #include "hip/packed_gemm.hpp"
++#include "hip/state_copy.hpp"
+ 
+ namespace gufo::models::muse_glimmer::rocm {
+ namespace {
+@@ -323,40 +324,47 @@ void Executor::Layer(std::span<const Run> runs, std::uint32_t index,
+   for (const Run& run : runs) {
+     const KvView& view = run.cache->layers[index];
+     std::uint16_t* const q = q_half_ + row * c.QDim();
+-    PrepareAttention({.q = q_ + row * c.QDim(),
+-                      .k = k_ + row * c.KvDim(),
+-                      .v = v_ + row * c.KvDim(),
+-                      .q_out = q,
+-                      .cache = view,
+-                      .rows = run.rows,
+-                      .heads = c.num_heads,
+-                      .kv_heads = c.num_kv_heads,
+-                      .first_position = run.first_position,
+-                      .eps = c.rms_eps,
+-                      .qk_scale = c.qk_scale,
+-                      .q_gain = nullptr,
+-                      .k_gain = nullptr,
+-                      .turns = w.turns,
+-                      .int4_kv = !sliding},
+-                     stream_);
++    const PrepareArgs prepare{.q = q_ + row * c.QDim(),
++                              .k = k_ + row * c.KvDim(),
++                              .v = v_ + row * c.KvDim(),
++                              .q_out = q,
++                              .cache = view,
++                              .rows = run.rows,
++                              .heads = c.num_heads,
++                              .kv_heads = c.num_kv_heads,
++                              .first_position = run.first_position,
++                              .eps = c.rms_eps,
++                              .qk_scale = c.qk_scale,
++                              .q_gain = nullptr,
++                              .k_gain = nullptr,
++                              .turns = w.turns,
++                              .int4_kv = !sliding};
++    if (run.tree != nullptr)
++      PrepareTreeAttention(prepare, *run.tree, stream_);
++    else
++      PrepareAttention(prepare, stream_);
+     DeviceActivations run_act{};
+     if (fused_quantize) {
+       run_act = {.codes = act_.codes + row * (c.QDim() / 4),
+                  .sums = act_.sums + row * (c.QDim() / kGroupSize),
+                  .scale = act_.scale + row};
+     }
+-    Attention({.q = q,
+-               .gate = attn_gate_ + row * c.QDim(),
+-               .cache = view,
+-               .out = attn_ + row * c.QDim(),
+-               .partials = partials_,
+-               .rows = run.rows,
+-               .kv_heads = c.num_kv_heads,
+-               .first_position = run.first_position,
+-               .window = sliding ? c.sliding_window : 0,
+-               .segments = sliding ? kSlidingSegments : kGlobalSegments,
+-               .out_act = run_act},
+-              stream_);
++    const AttentionArgs attend{
++        .q = q,
++        .gate = attn_gate_ + row * c.QDim(),
++        .cache = view,
++        .out = attn_ + row * c.QDim(),
++        .partials = partials_,
++        .rows = run.rows,
++        .kv_heads = c.num_kv_heads,
++        .first_position = run.first_position,
++        .window = sliding ? c.sliding_window : 0,
++        .segments = sliding ? kSlidingSegments : kGlobalSegments,
++        .out_act = run_act};
++    if (run.tree != nullptr)
++      TreeAttention(attend, *run.tree, stream_);
++    else
++      Attention(attend, stream_);
+     row += run.rows;
+   }
+   if (!fused_quantize)
+@@ -418,22 +426,25 @@ void Executor::FuseDraft(std::span<const Run> runs, std::uint32_t index,
+     const DraftLayer& w = draft_->layers[layer_idx];
+     std::size_t row = 0;
+     for (const Run& run : runs) {
+-      PrepareAttention({.q = nullptr,
+-                        .k = k_buf + row * kv_dim,
+-                        .v = v_buf + row * kv_dim,
+-                        .q_out = nullptr,
+-                        .cache = run.cache->draft[layer_idx],
+-                        .rows = run.rows,
+-                        .heads = 0,
+-                        .kv_heads = c.num_kv_heads,
+-                        .first_position = run.first_position,
+-                        .eps = c.rms_eps,
+-                        .qk_scale = 1.0F,
+-                        .q_gain = nullptr,
+-                        .k_gain = w.k_norm,
+-                        .turns = draft_->turns,
+-                        .int4_kv = false},
+-                       stream_);
++      const PrepareArgs prepare{.q = nullptr,
++                                .k = k_buf + row * kv_dim,
++                                .v = v_buf + row * kv_dim,
++                                .q_out = nullptr,
++                                .cache = run.cache->draft[layer_idx],
++                                .rows = run.rows,
++                                .heads = 0,
++                                .kv_heads = c.num_kv_heads,
++                                .first_position = run.first_position,
++                                .eps = c.rms_eps,
++                                .qk_scale = 1.0F,
++                                .q_gain = nullptr,
++                                .k_gain = w.k_norm,
++                                .turns = draft_->turns,
++                                .int4_kv = false};
++      if (run.tree != nullptr)
++        PrepareTreeAttention(prepare, *run.tree, stream_);
++      else
++        PrepareAttention(prepare, stream_);
+       row += run.rows;
+     }
+   };
+@@ -492,6 +503,8 @@ bool Executor::Forward(std::span<const Run> runs,
+     if (run.rows == 0 || run.first_position > run.cache->max_context ||
+         run.rows > run.cache->max_context - run.first_position)
+       throw std::invalid_argument("muse_glimmer: run out of range");
++    if (run.tree != nullptr && (run.tree->rows != run.rows || !c.qat_rounding))
++      throw std::invalid_argument("muse_glimmer: unsupported tree");
+     for (const InputRows& input : run.inputs) {
+       if (input.row > run.rows || input.count > run.rows - input.row)
+         throw std::invalid_argument("muse_glimmer: input rows out of range");
+@@ -540,10 +553,10 @@ bool Executor::Forward(std::span<const Run> runs,
+   constexpr std::uint32_t kKept = 32;
+   static_assert(kKept > kMaxGemvRows);
+   const bool every_row =
+-      tap_ || (draft_ != nullptr &&
+-               std::ranges::find(draft_->config.target_layers,
+-                                 c.num_layers - 1) !=
+-                   draft_->config.target_layers.end());
++      tap_ ||
++      (draft_ != nullptr &&
++       std::ranges::find(draft_->config.target_layers, c.num_layers - 1) !=
++           draft_->config.target_layers.end());
+   const std::uint32_t kept = std::max(logit_rows, kKept);
+   const std::uint32_t skip = last_only && c.qat_rounding && !every_row &&
+                                      runs.size() == 1 && rows >= 4 * kept
+@@ -565,6 +578,31 @@ bool Executor::Forward(std::span<const Run> runs,
+   return true;
+ }
+ 
++void Executor::KeepPath(KvCache& cache, std::uint32_t first_position,
++                        std::span<const std::uint32_t> kept) {
++  if (kept.size() > TreeRows::kMaxRows)
++    throw std::invalid_argument("muse_glimmer: path out of range");
++  PathMoves path{.first = first_position, .moves = 0, .from = 0};
++  for (std::uint32_t i = 0; i < kept.size(); ++i) {
++    if (kept[i] >= TreeRows::kMaxRows ||
++        (i == 0 ? kept[i] != 0 : kept[i] <= kept[i - 1]))
++      throw std::invalid_argument("muse_glimmer: not a path");
++    path.from |= std::uint64_t{kept[i]} << (4U * i);
++    if (kept[i] != i)
++      path.moves |= 1U << i;
++  }
++  const auto move = [&](std::span<const KvView> layers,
++                        std::uint32_t kv_heads) {
++    StateRows state{.count = static_cast<std::uint32_t>(layers.size()),
++                    .kv_heads = kv_heads};
++    std::ranges::copy(layers, state.layers);
++    MoveStateRows(state, path, stream_);
++  };
++  move(cache.layers, model_.config.num_kv_heads);
++  if (draft_ != nullptr)
++    move(cache.draft, draft_->config.num_kv_heads);
++}
++
+ void Executor::SelectLogits(std::uint32_t row) {
+   if (row >= last_rows_)
+     throw std::invalid_argument("muse_glimmer: no such row");
+diff --git a/hip/executor.hpp b/hip/executor.hpp
+index bf0cc41..41f4af2 100644
+--- a/hip/executor.hpp
++++ b/hip/executor.hpp
+@@ -78,6 +78,9 @@ public:
+     std::uint32_t rows;
+     std::uint32_t first_position;
+     std::span<const InputRows> inputs{};
++    /// When non-null, the rows are this tree and not one after another, and
++    /// KeepPath must follow before the next forward of the cache.
++    const TreeRows* tree{nullptr};
+   };
+   /// Called after each layer but the last, which may still be running. False
+   /// abandons the forward.
+@@ -92,6 +95,10 @@ public:
+                bool last_only = false);
+   /// Computes the logits of one row of the last Forward instead.
+   void SelectLogits(std::uint32_t row);
++  /// Moves the keys and values of `kept`, a way through a tree evaluated at
++  /// `first_position` that begins with row 0, to consecutive positions.
++  void KeepPath(KvCache& cache, std::uint32_t first_position,
++                std::span<const std::uint32_t> kept);
+   void Synchronize() const;
+ 
+   /// Receives the residual rows [rows][hidden] after each layer of every
+@@ -108,8 +115,8 @@ public:
+ private:
+   /// Of the first `skip` rows, those of a single run, it stores only the keys
+   /// and values; the residuals of the others stay in their place.
+-  void Layer(std::span<const Run> runs, std::uint32_t index,
+-             std::uint32_t rows, std::uint32_t skip = 0);
++  void Layer(std::span<const Run> runs, std::uint32_t index, std::uint32_t rows,
++             std::uint32_t skip = 0);
+   /// The same for a GGUF model: FP32 activations, no trained rounding.
+   void LayerGguf(std::span<const Run> runs, std::uint32_t index,
+                  std::uint32_t rows);
+diff --git a/hip/layers.hip.cpp b/hip/layers.hip.cpp
+index 26b3b24..8333fa5 100644
+--- a/hip/layers.hip.cpp
++++ b/hip/layers.hip.cpp
+@@ -300,8 +300,11 @@ __global__ void __launch_bounds__(kThreads)
+     best[blockIdx.x] = static_cast<std::int32_t>(indices[0]);
+ }
+ 
+-/// One wave per head: lane l holds components l + 32 e, e < 4.
+-__global__ void __launch_bounds__(kThreads) PrepareKernel(PrepareArgs a) {
++/// One wave per head: lane l holds components l + 32 e, e < 4. The rows of a
++/// tree are rotated for their depths and not for their slots.
++template<bool kTree>
++__device__ __forceinline__ void PrepareRow(PrepareArgs a,
++                                           std::uint64_t depths) {
+   constexpr std::uint32_t kQuarters = kHeadDim / kLanes;
+   const std::uint32_t row = blockIdx.x;
+   const std::uint32_t lane = threadIdx.x % kLanes;
+@@ -321,7 +324,12 @@ __global__ void __launch_bounds__(kThreads) PrepareKernel(PrepareArgs a) {
+       if (e < angles) {
+         const std::uint32_t pair =
+             a.interleaved_rope ? (lane + 32 * e) / 2 : lane + 32 * e;
+-        const double turns = position * a.turns[pair];
++        const double turns =
++            (kTree
++                 ? a.first_position +
++                       (static_cast<std::uint32_t>(depths >> (4U * row)) & 15U)
++                 : position) *
++            a.turns[pair];
+         sincospif(2.0F * static_cast<float>(turns - floor(turns)), &sine[e],
+                   &cosine[e]);
+       }
+@@ -437,8 +445,34 @@ __global__ void __launch_bounds__(kThreads) PrepareKernel(PrepareArgs a) {
+   }
+ }
+ 
++__global__ void __launch_bounds__(kThreads) PrepareKernel(PrepareArgs a) {
++  PrepareRow<false>(a, 0);
++}
++
++__global__ void __launch_bounds__(kThreads)
++    PrepareTreeKernel(PrepareArgs a, std::uint64_t depths) {
++  PrepareRow<true>(a, depths);
++}
++
+ }  // namespace
+ 
++TreeRows MakeTree(std::span<const std::uint8_t> parents) {
++  if (parents.empty() || parents.size() > TreeRows::kMaxRows)
++    throw std::invalid_argument("MakeTree: unsupported size");
++  TreeRows out{.rows = static_cast<std::uint32_t>(parents.size())};
++  for (std::uint32_t r = 1; r < out.rows; ++r) {
++    const std::uint32_t parent = parents[r];
++    if (parent >= r)
++      throw std::invalid_argument("MakeTree: a row before its parent");
++    const std::uint32_t depth = out.Depth(parent) + 1;
++    out.depths |= std::uint64_t{depth} << (4U * r);
++    out.path[r] = out.path[parent] | std::uint64_t{r} << (4U * depth);
++    if (depth > out.deepest)
++      out.deepest = depth;
++  }
++  return out;
++}
++
+ void EmbedTokens(const DeviceTable& embedding, const std::int32_t* tokens,
+                  float* x, std::uint32_t rows, float eps, hipStream_t stream,
+                  bool normalize) {
+@@ -499,4 +533,12 @@ void PrepareAttention(const PrepareArgs& args, hipStream_t stream) {
+   CheckLaunch("PrepareAttention");
+ }
+ 
++void PrepareTreeAttention(const PrepareArgs& args, const TreeRows& tree,
++                          hipStream_t stream) {
++  if (args.rows != tree.rows)
++    throw std::invalid_argument("PrepareTreeAttention: another tree");
++  PrepareTreeKernel<<<args.rows, kThreads, 0, stream>>>(args, tree.depths);
++  CheckLaunch("PrepareTreeAttention");
++}
++
+ }  // namespace gufo::models::muse_glimmer::rocm
+diff --git a/hip/layers.hpp b/hip/layers.hpp
+index 6b40f4b..0c4520e 100644
+--- a/hip/layers.hpp
++++ b/hip/layers.hpp
+@@ -5,6 +5,7 @@
+ 
+ #include <cstddef>
+ #include <cstdint>
++#include <span>
+ 
+ #include "hip/ggml_gemv.hpp"
+ #include "hip/packed_gemv.hpp"
+@@ -127,6 +128,33 @@ struct PrepareArgs {
+ };
+ void PrepareAttention(const PrepareArgs& args, hipStream_t stream);
+ 
++/// The rows of one forward as a tree: row r stands `depth` positions after row
++/// 0 and follows its ancestors, not the rows before it. Its key and value take
++/// the slot of position first + r, though it is rotated for first + depth.
++struct TreeRows {
++  static constexpr std::uint32_t kMaxRows = 16;
++  std::uint32_t rows{0};
++  std::uint32_t deepest{0};
++  std::uint64_t depths{0};  ///< Four bits per row.
++  /// Four bits per depth: the row there on the way to row r. Zero past it.
++  std::uint64_t path[kMaxRows]{};
++
++  [[nodiscard]] __host__ __device__ constexpr std::uint32_t Depth(
++      std::uint32_t row) const {
++    return static_cast<std::uint32_t>(depths >> (4U * row)) & 15U;
++  }
++  [[nodiscard]] __host__ __device__ constexpr std::uint32_t At(
++      std::uint32_t row, std::uint32_t depth) const {
++    return static_cast<std::uint32_t>(path[row] >> (4U * depth)) & 15U;
++  }
++};
++/// parents[r] < r is the row before row r; that of row 0 is not read. Throws
++/// std::invalid_argument on another order or size.
++[[nodiscard]] TreeRows MakeTree(std::span<const std::uint8_t> parents);
++/// PrepareAttention for the rows of a tree at args.first_position.
++void PrepareTreeAttention(const PrepareArgs& args, const TreeRows& tree,
++                          hipStream_t stream);
++
+ /// How keys are split into partials: `near` positions each before position
+ /// `near_keys`, a multiple of it, and `far` each from there on. `near` and
+ /// `far` are multiples of 16. A key's partial depends on its position alone,
+@@ -176,6 +204,11 @@ struct AttentionArgs {
+ /// Up to kMaxGemvRows rows split their keys into partials, and a row's result
+ /// does not depend on the batch. Longer batches take one pass per row.
+ void Attention(const AttentionArgs& args, hipStream_t stream);
++/// Attention for the rows of a tree, whose keys and values
++/// PrepareTreeAttention stored. A row has the bits it has when its ancestors
++/// are evaluated one at a time.
++void TreeAttention(const AttentionArgs& args, const TreeRows& tree,
++                   hipStream_t stream);
+ /// Enough for rows that read at most `max_keys` keys, at positions below it or,
+ /// with a window, anywhere.
+ [[nodiscard]] std::size_t AttentionPartialFloats(std::uint32_t kv_heads,
+diff --git a/hip/state_copy.hip.cpp b/hip/state_copy.hip.cpp
+index 52cc59f..c7fc310 100644
+--- a/hip/state_copy.hip.cpp
++++ b/hip/state_copy.hip.cpp
+@@ -62,8 +62,59 @@ __global__ void __launch_bounds__(kThreads)
+   }
+ }
+ 
++/// One block per layer and KV head, keys then values. A thread moves its part
++/// of every row in ascending order: no row is written before it was read.
++__global__ void __launch_bounds__(kThreads)
++    MoveKernel(StateRows s, PathMoves path) {
++  const KvView view = s.layers[blockIdx.x / (2 * s.kv_heads)];
++  const std::uint32_t part = blockIdx.x % (2 * s.kv_heads);
++  const bool value = part >= s.kv_heads;
++  const std::uint32_t head = value ? part - s.kv_heads : part;
++  const auto slot = [&](std::uint32_t offset) {
++    const std::uint32_t position = path.first + offset;
++    return (std::size_t{position / kKeyTile % view.ring_tiles} * s.kv_heads +
++            head) *
++               kKeyTile +
++           position % kKeyTile;
++  };
++  const std::uint32_t t = threadIdx.x;
++  for (std::uint32_t left = path.moves; left != 0; left &= left - 1) {
++    const auto i = static_cast<std::uint32_t>(__builtin_ctz(left));
++    const std::size_t to = slot(i);
++    const std::size_t from =
++        slot(static_cast<std::uint32_t>(path.from >> (4U * i)) & 15U);
++    if (view.packed) {
++      constexpr std::uint32_t kWords = kHeadDim / 8;
++      auto* const codes =
++          reinterpret_cast<std::uint32_t*>(value ? view.v : view.k);
++      std::uint32_t* const meta = value ? view.v_meta : view.k_meta;
++      if (t < kWords)
++        codes[to * kWords + t] = codes[from * kWords + t];
++      else if (t < kWords + kKvGroups)
++        meta[to * kKvGroups + t - kWords] = meta[from * kKvGroups + t - kWords];
++    } else if (t < kHeadDim) {
++      const auto at = [&](std::size_t row) {
++        return value ? row / kKeyTile * (kKeyTile * kHeadDim) + t * kKeyTile +
++                           row % kKeyTile
++                     : row * kHeadDim + t;
++      };
++      std::uint16_t* const data = value ? view.v : view.k;
++      data[at(to)] = data[at(from)];
++    }
++  }
++}
++
+ }  // namespace
+ 
++void MoveStateRows(const StateRows& state, const PathMoves& path,
++                   hipStream_t stream) {
++  if (path.moves == 0)
++    return;
++  MoveKernel<<<state.count * 2 * state.kv_heads, kThreads, 0, stream>>>(state,
++                                                                        path);
++  CheckLaunch("MoveStateRows");
++}
++
+ void CopyStateOut(const StateRows& state, std::uint32_t first,
+                   std::uint32_t rows, void* out, hipStream_t stream) {
+   StateKernel<false><<<rows * state.count, kThreads, 0, stream>>>(
+diff --git a/hip/state_copy.hpp b/hip/state_copy.hpp
+index fd1c57e..6f3a719 100644
+--- a/hip/state_copy.hpp
++++ b/hip/state_copy.hpp
+@@ -30,6 +30,16 @@ void CopyStateOut(const StateRows& state, std::uint32_t first,
+ void CopyStateIn(const StateRows& state, std::uint32_t first,
+                  std::uint32_t rows, const void* in, hipStream_t stream);
+ 
++/// Moves the row at position first + from[i] to first + i, for ascending
++/// from[i] >= i. Bit i of `moves` tells whether they differ.
++struct PathMoves {
++  std::uint32_t first;
++  std::uint32_t moves;
++  std::uint64_t from;  ///< Four bits per i.
++};
++void MoveStateRows(const StateRows& state, const PathMoves& path,
++                   hipStream_t stream);
++
+ }  // namespace gufo::models::muse_glimmer::rocm
+ 
+ #endif  // GUFO_MODELS_MUSE_GLIMMER_HIP_STATE_COPY_HPP_
+diff --git a/tests/attention_test.cpp b/tests/attention_test.cpp
+index 86fe78d..c45b086 100644
+--- a/tests/attention_test.cpp
++++ b/tests/attention_test.cpp
+@@ -13,6 +13,7 @@
+ 
+ #include "check.hpp"
+ #include "hip/layers.hpp"
++#include "tree_shapes.hpp"
+ 
+ using namespace gufo::models::muse_glimmer;
+ 
+@@ -297,9 +298,9 @@ void TestPackedInt4(std::mt19937& random) {
+   }
+ }
+ 
+-/// Wide passes over a packed cache share tiles among 32 or 16 rows, depending on
+-/// how many blocks fill the GPU. They must give the bits of the binary16 path,
+-/// which shares them among 8.
++/// Wide passes over a packed cache share tiles among 32 or 16 rows, depending
++/// on how many blocks fill the GPU. They must give the bits of the binary16
++/// path, which shares them among 8.
+ void TestWidePacked(std::mt19937& random) {
+   constexpr std::uint32_t kTiles = 192;
+   constexpr std::uint32_t kPositions = kTiles * rocm::kKeyTile;
+@@ -374,8 +375,8 @@ void TestWidePacked(std::mt19937& random) {
+       };
+       const auto want = run(f16_view);
+       const auto got = run(p4_view);
+-      const bool same = std::memcmp(got.data(), want.data(),
+-                                    got.size() * sizeof(float)) == 0;
++      const bool same =
++          std::memcmp(got.data(), want.data(), got.size() * sizeof(float)) == 0;
+       if (!same)
+         std::fprintf(stderr, "wide packed: %u rows at %u differ\n", rows,
+                      first);
+@@ -384,6 +385,143 @@ void TestWidePacked(std::mt19937& random) {
+   }
+ }
+ 
++/// Every row of a tree has the bits it has when its ancestors come one after
++/// another: with a window over a ring and packed without one, across tiles and
++/// segments, and rotated.
++void TestTrees(std::mt19937& random) {
++  constexpr std::uint32_t kPositions = kRing * rocm::kKeyTile;
++  constexpr rocm::KeySegments kSplit{16, 32, 64};
++  constexpr std::size_t kKvRow = std::size_t{kKvHeads} * rocm::kHeadDim;
++  constexpr std::size_t kQRow = kKvRow * rocm::kShare;
++  constexpr std::size_t kGroups =
++      std::size_t{kPositions} * kKvHeads * rocm::kKvGroups;
++  constexpr std::uint32_t kMost = rocm::TreeRows::kMaxRows;
++  std::normal_distribution<float> normal;
++  const auto floats = [&](std::size_t count) {
++    std::vector<float> out(count);
++    for (float& value : out)
++      value = normal(random);
++    return out;
++  };
++  std::vector<double> turns_host(rocm::kHeadDim / 2);
++  for (std::size_t i = 0; i < turns_host.size(); ++i)
++    turns_host[i] = 0.3 / double(i + 1);
++  const Device<double> turns(turns_host);
++  const Device<float> partials(std::vector<float>(
++      rocm::AttentionPartialFloats(kKvHeads, kPositions, kSplit), 0.0F));
++  struct Cache {
++    Device<std::uint16_t> k{std::vector<std::uint16_t>(kPositions * kKvRow)};
++    Device<std::uint16_t> v{std::vector<std::uint16_t>(kPositions * kKvRow)};
++    Device<std::uint32_t> k_meta{std::vector<std::uint32_t>(kGroups)};
++    Device<std::uint32_t> v_meta{std::vector<std::uint32_t>(kGroups)};
++  };
++  for (const bool packed : {false, true}) {
++    const std::uint32_t window = packed ? 0 : kWindow;
++    const Cache caches[2];
++    const auto view = [&](const Cache& cache) {
++      return rocm::KvView{.k = cache.k.data,
++                          .v = cache.v.data,
++                          .ring_tiles = kRing,
++                          .k_meta = packed ? cache.k_meta.data : nullptr,
++                          .v_meta = packed ? cache.v_meta.data : nullptr,
++                          .packed = packed};
++    };
++    const std::uint32_t most = packed ? kPositions - kMost : 400;
++    const Device<float> past_k(floats(most * kKvRow));
++    const Device<float> past_v(floats(most * kKvRow));
++    const Device<std::uint16_t> half(std::vector<std::uint16_t>(kMost * kQRow));
++    const auto args = [&](const Cache& cache, const Device<float>& q,
++                          const Device<float>& k, const Device<float>& v,
++                          std::uint32_t row, std::uint32_t rows,
++                          std::uint32_t position) {
++      return rocm::PrepareArgs{.q = q.data + row * kQRow,
++                               .k = k.data + row * kKvRow,
++                               .v = v.data + row * kKvRow,
++                               .q_out = half.data,
++                               .cache = view(cache),
++                               .rows = rows,
++                               .heads = kKvHeads * rocm::kShare,
++                               .kv_heads = kKvHeads,
++                               .first_position = position,
++                               .eps = 1e-6F,
++                               .qk_scale = 8.0F,
++                               .q_gain = nullptr,
++                               .k_gain = nullptr,
++                               .turns = turns.data,
++                               .int4_kv = packed};
++    };
++    const auto fill = [&](std::uint32_t from, std::uint32_t to) {
++      for (const Cache& cache : caches) {
++        for (std::uint32_t at = from; at < to; at += 64) {
++          auto past = args(cache, past_k, past_k, past_v, 0,
++                           std::min(to - at, 64U), at);
++          past.q = nullptr;
++          past.q_out = nullptr;
++          past.heads = 0;
++          past.k = past_k.data + at * kKvRow;
++          past.v = past_v.data + at * kKvRow;
++          rocm::PrepareAttention(past, nullptr);
++        }
++      }
++    };
++    std::uint32_t cases = 0;
++    std::uint32_t filled = 0;
++    for (std::uint32_t first = 0; first <= most; first += 1 + random() % 5) {
++      // The trees before it wrote over up to 16 positions.
++      fill(filled > kMost ? filled - kMost : 0, first);
++      filled = first;
++      const std::uint32_t rows = 2 + random() % (kMost - 1);
++      const auto parents =
++          test::TreeShape(random() % test::kTreeShapes, rows, random);
++      const rocm::TreeRows tree = rocm::MakeTree(parents);
++      const Device<float> q(floats(rows * kQRow));
++      const Device<float> k(floats(rows * kKvRow));
++      const Device<float> v(floats(rows * kKvRow));
++      const Device<float> gate(floats(rows * kQRow));
++      const Device<float> out(std::vector<float>(rows * kQRow));
++      const auto attend = [&](const Cache& cache, std::uint32_t row,
++                              std::uint32_t count, std::uint32_t position) {
++        return rocm::AttentionArgs{.q = half.data,
++                                   .gate = gate.data + row * kQRow,
++                                   .cache = view(cache),
++                                   .out = out.data,
++                                   .partials = partials.data,
++                                   .rows = count,
++                                   .kv_heads = kKvHeads,
++                                   .first_position = position,
++                                   .window = window,
++                                   .segments = kSplit};
++      };
++      rocm::PrepareTreeAttention(args(caches[0], q, k, v, 0, rows, first), tree,
++                                 nullptr);
++      rocm::TreeAttention(attend(caches[0], 0, rows, first), tree, nullptr);
++      const auto got = out.Read();
++      for (std::uint32_t row = 0; row < rows; ++row) {
++        const auto path = test::TreePath(parents, row);
++        CHECK(path.size() == tree.Depth(row) + 1);
++        for (std::uint32_t d = 0; d < path.size(); ++d) {
++          CHECK(tree.At(row, d) == path[d]);
++          rocm::PrepareAttention(
++              args(caches[1], q, k, v, path[d], 1, first + d), nullptr);
++        }
++        rocm::Attention(attend(caches[1], row, 1, first + tree.Depth(row)),
++                        nullptr);
++        const auto want = out.Read();
++        const bool same = std::memcmp(&got[row * kQRow], want.data(),
++                                      kQRow * sizeof(float)) == 0;
++        if (!same)
++          std::fprintf(
++              stderr, "%s tree of %u at %u: row %u, depth %u differs\n",
++              packed ? "packed" : "window", rows, first, row, tree.Depth(row));
++        CHECK(same);
++        ++cases;
++      }
++    }
++    std::printf("%s: %u rows of trees as alone\n", packed ? "packed" : "window",
++                cases);
++  }
++}
++
+ }  // namespace
+ 
+ int main() {
+@@ -393,6 +531,7 @@ int main() {
+   std::mt19937 random(5);
+   TestPackedInt4(random);
+   TestWidePacked(random);
++  TestTrees(random);
+   std::normal_distribution<float> normal;
+   const auto halves = [&](std::size_t count, float size) {
+     std::vector<std::uint16_t> out(count);
+diff --git a/tests/executor_test.cpp b/tests/executor_test.cpp
+index 9336bee..bd9b98d 100644
+--- a/tests/executor_test.cpp
++++ b/tests/executor_test.cpp
+@@ -11,6 +11,7 @@
+ #include "check.hpp"
+ #include "reference.hpp"
+ #include "tiny_model.hpp"
++#include "tree_shapes.hpp"
+ 
+ using namespace gufo::models::muse_glimmer;
+ 
+@@ -113,6 +114,63 @@ int main() {
+                       again.size() * sizeof(float)) == 0);
+   }
+ 
++  // Trees: every row has the logits of its own way evaluated one token at a
++  // time, and after KeepPath the cache goes on as if only that way had been.
++  const auto trees = executor.CreateCache(kContext, &error);
++  const auto alone = executor.CreateCache(kContext, &error);
++  CHECK(trees && alone);
++  std::vector<std::int32_t> text;
++  const auto step = [&](rocm::KvCache& cache, std::int32_t token,
++                        std::uint32_t position) {
++    executor.Forward(cache, std::span(&token, 1), position, 1);
++    std::vector<float> logits;
++    executor.ReadLogits(&logits);
++    return logits;
++  };
++  std::uint32_t shape = 0;
++  while (text.size() + 17 <= kContext) {
++    const auto first = static_cast<std::uint32_t>(text.size());
++    const std::uint32_t rows = 2 + random() % 15;
++    const auto parents =
++        test::TreeShape(shape++ % test::kTreeShapes, rows, random);
++    const rocm::TreeRows tree = rocm::MakeTree(parents);
++    std::vector<std::int32_t> nodes(rows);
++    for (auto& token : nodes)
++      token = static_cast<std::int32_t>(random() % kVocab);
++    const rocm::Executor::Run pass{.cache = trees.get(),
++                                   .rows = rows,
++                                   .first_position = first,
++                                   .tree = &tree};
++    CHECK(executor.Forward(std::span(&pass, 1), nodes, rows));
++    std::vector<float> got;
++    executor.ReadLogits(&got);
++    for (std::uint32_t row = 0; row < rows; ++row) {
++      std::vector<float> want;
++      std::uint32_t at = first;
++      for (const std::uint32_t r : test::TreePath(parents, row))
++        want = step(*alone, nodes[r], at++);
++      const bool same = std::memcmp(&got[row * kVocab], want.data(),
++                                    kVocab * sizeof(float)) == 0;
++      if (!same)
++        std::fprintf(stderr, "tree of %u at %u: row %u differs\n", rows, first,
++                     row);
++      CHECK(same);
++    }
++    const auto kept = test::TreePath(parents, random() % rows);
++    executor.KeepPath(*trees, first, kept);
++    for (const std::uint32_t r : kept) {
++      (void)step(*alone, nodes[r], static_cast<std::uint32_t>(text.size()));
++      text.push_back(nodes[r]);
++    }
++    const auto next = static_cast<std::int32_t>(random() % kVocab);
++    const auto at = static_cast<std::uint32_t>(text.size());
++    const auto a = step(*trees, next, at);
++    const auto b = step(*alone, next, at);
++    CHECK(std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
++    text.push_back(next);
++  }
++  std::printf("trees over %zu positions as one token at a time\n", text.size());
++
+   // A pass that only needs its last logits leaves the last layer's other rows
+   // out. Neither those logits nor any stored key or value may change.
+   rocm::Executor wide(*model, 256, 1, kContext);
+@@ -129,10 +187,9 @@ int main() {
+   for (const std::uint32_t rows : {128U, 129U, 200U, 40U, 103U}) {
+     std::vector<float> logits[2];
+     for (const bool last_only : {false, true}) {
+-      const rocm::Executor::Run pass{
+-          .cache = (last_only ? fewer : whole).get(),
+-          .rows = rows,
+-          .first_position = at};
++      const rocm::Executor::Run pass{.cache = (last_only ? fewer : whole).get(),
++                                     .rows = rows,
++                                     .first_position = at};
+       CHECK(wide.Forward(std::span(&pass, 1),
+                          std::span(tokens).subspan(at, rows), 1, {},
+                          last_only));
+diff --git a/tests/tree_shapes.hpp b/tests/tree_shapes.hpp
+new file mode 100644
+index 0000000..19953cd
+--- /dev/null
++++ b/tests/tree_shapes.hpp
+@@ -0,0 +1,39 @@
++#ifndef GUFO_MODELS_MUSE_GLIMMER_TESTS_TREE_SHAPES_HPP_
++#define GUFO_MODELS_MUSE_GLIMMER_TESTS_TREE_SHAPES_HPP_
++
++#include <cstdint>
++#include <random>
++#include <vector>
++
++namespace gufo::models::muse_glimmer::test {
++
++/// Parents of `rows` rows: a chain, a star, a chain with a sibling at each
++/// step, two chains row by row, then at random.
++inline std::vector<std::uint8_t> TreeShape(std::uint32_t shape,
++                                           std::uint32_t rows,
++                                           std::mt19937& random) {
++  std::vector<std::uint8_t> parents(rows);
++  for (std::uint32_t r = 1; r < rows; ++r) {
++    const std::uint32_t parent = shape == 0   ? r - 1
++                                 : shape == 1 ? 0
++                                 : shape == 2 ? (r - 1) / 2 * 2
++                                 : shape == 3 ? (r < 3 ? 0 : r - 2)
++                                              : random() % r;
++    parents[r] = static_cast<std::uint8_t>(parent);
++  }
++  return parents;
++}
++inline constexpr std::uint32_t kTreeShapes = 7;
++
++/// The rows from row 0 to `row`.
++inline std::vector<std::uint32_t> TreePath(
++    const std::vector<std::uint8_t>& parents, std::uint32_t row) {
++  std::vector<std::uint32_t> path{row};
++  while (path.front() != 0)
++    path.insert(path.begin(), parents[path.front()]);
++  return path;
++}
++
++}  // namespace gufo::models::muse_glimmer::test
++
++#endif  // GUFO_MODELS_MUSE_GLIMMER_TESTS_TREE_SHAPES_HPP_
+-- 
+2.43.0
+

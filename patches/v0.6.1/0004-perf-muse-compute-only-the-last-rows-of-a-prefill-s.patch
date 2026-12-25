@@ -1,0 +1,211 @@
+From f8b409ed46ef05e74a61bca273545149ea76ecc5 Mon Sep 17 00:00:00 2001
+From: nabe2030 <nabe@gridtech.jp>
+Date: Thu, 24 Dec 2026 07:35:41 +0000
+Subject: [PATCH 4/7] perf(muse): compute only the last rows of a prefill's
+ last layer
+
+Adapted from gfx1151-tail.patch of LeoStehlik/skeptikal-strata (tag skeptikal-techie-v0.2.34-glimmer-1.5-gfx1151-r3, MIT).
+---
+ engine.cpp              |  3 ++-
+ hip/executor.cpp        | 59 ++++++++++++++++++++++++++++++++++++-----
+ hip/executor.hpp        | 11 +++++---
+ tests/executor_test.cpp | 33 +++++++++++++++++++++++
+ 4 files changed, 95 insertions(+), 11 deletions(-)
+
+diff --git a/engine.cpp b/engine.cpp
+index f568bae..cf540d8 100644
+--- a/engine.cpp
++++ b/engine.cpp
+@@ -72,7 +72,8 @@ bool Engine::Prefill(Session& session, std::span<const std::int32_t> tokens,
+                                 .rows = rows,
+                                 .first_position = start,
+                                 .inputs = control.inputs};
+-  if (!prefill_.Forward(std::span(&run, 1), tokens, 1, between))
++  if (!prefill_.Forward(std::span(&run, 1), tokens, 1, between,
++                        control.boundaries.empty()))
+     return false;
+   std::vector<float> last;
+   prefill_.ReadLogits(&last);
+diff --git a/hip/executor.cpp b/hip/executor.cpp
+index 2195a5f..cf8b189 100644
+--- a/hip/executor.cpp
++++ b/hip/executor.cpp
+@@ -274,7 +274,7 @@ void Executor::LayerGguf(std::span<const Run> runs, std::uint32_t index,
+ }
+ 
+ void Executor::Layer(std::span<const Run> runs, std::uint32_t index,
+-                     std::uint32_t rows) {
++                     std::uint32_t rows, std::uint32_t skip) {
+   const Config& c = model_.config;
+   if (!c.qat_rounding) {
+     LayerGguf(runs, index, rows);
+@@ -283,7 +283,36 @@ void Executor::Layer(std::span<const Run> runs, std::uint32_t index,
+   const DeviceLayer& w = model_.layers[index];
+   const bool sliding = c.IsSliding(index);
+   // act_ holds the normalized attention input.
+-  Project({{w.q, q_}, {w.k, k_}, {w.v, v_}, {w.attn_gate, attn_gate_}}, act_,
++  DeviceActivations input = act_;
++  Run rest{};
++  if (skip != 0) {
++    rest = runs.front();
++    Project({{w.k, k_}, {w.v, v_}}, act_, skip, stream_);
++    PrepareAttention({.q = nullptr,
++                      .k = k_,
++                      .v = v_,
++                      .q_out = nullptr,
++                      .cache = rest.cache->layers[index],
++                      .rows = skip,
++                      .heads = 0,
++                      .kv_heads = c.num_kv_heads,
++                      .first_position = rest.first_position,
++                      .eps = c.rms_eps,
++                      .qk_scale = c.qk_scale,
++                      .q_gain = nullptr,
++                      .k_gain = nullptr,
++                      .turns = w.turns,
++                      .int4_kv = !sliding},
++                     stream_);
++    input.codes += std::size_t{skip} * (c.hidden_size / 4);
++    input.sums += std::size_t{skip} * (c.hidden_size / kGroupSize);
++    input.scale += skip;
++    rows -= skip;
++    rest.rows = rows;
++    rest.first_position += skip;
++    runs = std::span(&rest, 1);
++  }
++  Project({{w.q, q_}, {w.k, k_}, {w.v, v_}, {w.attn_gate, attn_gate_}}, input,
+           rows, stream_);
+   std::size_t row = 0;
+   bool fused_quantize = c.num_kv_heads == 2;
+@@ -333,7 +362,7 @@ void Executor::Layer(std::span<const Run> runs, std::uint32_t index,
+   if (!fused_quantize)
+     QuantizeActivationRows(attn_, act_, rows, c.QDim(), stream_);
+   Project({{w.o, hidden_}}, act_, rows, stream_);
+-  AddNormArgs norm{.x = x_,
++  AddNormArgs norm{.x = x_ + std::size_t{skip} * c.hidden_size,
+                    .add = hidden_,
+                    .add_gain = w.post_attn_norm,
+                    .add_eps = c.post_norm_eps,
+@@ -451,7 +480,8 @@ void Executor::Forward(KvCache& cache, std::span<const std::int32_t> tokens,
+ 
+ bool Executor::Forward(std::span<const Run> runs,
+                        std::span<const std::int32_t> tokens,
+-                       std::uint32_t logit_rows, const Between& between) {
++                       std::uint32_t logit_rows, const Between& between,
++                       bool last_only) {
+   const Config& c = model_.config;
+   const auto rows = static_cast<std::uint32_t>(tokens.size());
+   if (tokens.empty() || tokens.size() > max_rows_ || logit_rows > rows ||
+@@ -504,8 +534,23 @@ bool Executor::Forward(std::span<const Run> runs,
+                    .out_float = c.qat_rounding ? nullptr : xn_,
+                    .out_q8 = c.qat_rounding ? Q8Activations{} : q8_act_},
+                   stream_);
++  // The rows kept are more than kMaxGemvRows, so that they take the kernels
++  // of the whole pass and have its bits. A tap, or a drafter that reads the
++  // last layer, needs every row.
++  constexpr std::uint32_t kKept = 32;
++  static_assert(kKept > kMaxGemvRows);
++  const bool every_row =
++      tap_ || (draft_ != nullptr &&
++               std::ranges::find(draft_->config.target_layers,
++                                 c.num_layers - 1) !=
++                   draft_->config.target_layers.end());
++  const std::uint32_t kept = std::max(logit_rows, kKept);
++  const std::uint32_t skip = last_only && c.qat_rounding && !every_row &&
++                                     runs.size() == 1 && rows >= 4 * kept
++                                 ? rows - kept
++                                 : 0;
+   for (std::uint32_t i = 0; i < c.num_layers; ++i) {
+-    Layer(runs, i, rows);
++    Layer(runs, i, rows, i + 1 == c.num_layers ? skip : 0);
+     if (draft_ != nullptr)
+       FuseDraft(runs, i, rows);
+     if (tap_)
+@@ -515,8 +560,8 @@ bool Executor::Forward(std::span<const Run> runs,
+       return false;
+     }
+   }
+-  last_rows_ = rows;
+-  Logits(rows - logit_rows, logit_rows);
++  last_rows_ = skip == 0 ? rows : 0;
++  Logits(rows - skip - logit_rows, logit_rows);
+   return true;
+ }
+ 
+diff --git a/hip/executor.hpp b/hip/executor.hpp
+index 1a1e6ec..bf0cc41 100644
+--- a/hip/executor.hpp
++++ b/hip/executor.hpp
+@@ -84,9 +84,12 @@ public:
+   using Between = std::function<bool(std::uint32_t layer)>;
+   /// Evaluates runs of different caches together; `tokens` concatenates
+   /// theirs. False when `between` abandoned it: the runs' positions are then
+-  /// partly written.
++  /// partly written. With `last_only`, no SelectLogits may follow: the last
++  /// layer then computes only the rows the logits need, and of the others just
++  /// their keys and values.
+   bool Forward(std::span<const Run> runs, std::span<const std::int32_t> tokens,
+-               std::uint32_t logit_rows, const Between& between = {});
++               std::uint32_t logit_rows, const Between& between = {},
++               bool last_only = false);
+   /// Computes the logits of one row of the last Forward instead.
+   void SelectLogits(std::uint32_t row);
+   void Synchronize() const;
+@@ -103,8 +106,10 @@ public:
+   [[nodiscard]] std::vector<std::int32_t> ReadArgmax();
+ 
+ private:
++  /// Of the first `skip` rows, those of a single run, it stores only the keys
++  /// and values; the residuals of the others stay in their place.
+   void Layer(std::span<const Run> runs, std::uint32_t index,
+-             std::uint32_t rows);
++             std::uint32_t rows, std::uint32_t skip = 0);
+   /// The same for a GGUF model: FP32 activations, no trained rounding.
+   void LayerGguf(std::span<const Run> runs, std::uint32_t index,
+                  std::uint32_t rows);
+diff --git a/tests/executor_test.cpp b/tests/executor_test.cpp
+index ccf606a..9336bee 100644
+--- a/tests/executor_test.cpp
++++ b/tests/executor_test.cpp
+@@ -112,5 +112,38 @@ int main() {
+     CHECK(std::memcmp(again.data(), &decoded[565 * kVocab],
+                       again.size() * sizeof(float)) == 0);
+   }
++
++  // A pass that only needs its last logits leaves the last layer's other rows
++  // out. Neither those logits nor any stored key or value may change.
++  rocm::Executor wide(*model, 256, 1, kContext);
++  const auto whole = wide.CreateCache(kContext, &error);
++  const auto fewer = wide.CreateCache(kContext, &error);
++  CHECK(whole && fewer);
++  const auto bytes = [](const rocm::KvCache& cache) {
++    std::vector<std::uint8_t> host(cache.bytes);
++    CHECK(hipMemcpy(host.data(), cache.allocation, host.size(),
++                    hipMemcpyDeviceToHost) == hipSuccess);
++    return host;
++  };
++  std::uint32_t at = 0;
++  for (const std::uint32_t rows : {128U, 129U, 200U, 40U, 103U}) {
++    std::vector<float> logits[2];
++    for (const bool last_only : {false, true}) {
++      const rocm::Executor::Run pass{
++          .cache = (last_only ? fewer : whole).get(),
++          .rows = rows,
++          .first_position = at};
++      CHECK(wide.Forward(std::span(&pass, 1),
++                         std::span(tokens).subspan(at, rows), 1, {},
++                         last_only));
++      wide.ReadLogits(&logits[last_only ? 1 : 0]);
++    }
++    CHECK(logits[0].size() == kVocab);
++    CHECK(std::memcmp(logits[0].data(), logits[1].data(),
++                      logits[0].size() * sizeof(float)) == 0);
++    CHECK(bytes(*whole) == bytes(*fewer));
++    at += rows;
++  }
++  CHECK(at == tokens.size());
+   return 0;
+ }
+-- 
+2.43.0
+

@@ -1,0 +1,900 @@
+From f1158dbe212d043f78e7387884b8f47fa0df0fd3 Mon Sep 17 00:00:00 2001
+From: nabe2030 <nabe@gridtech.jp>
+Date: Fri, 25 Dec 2026 02:31:36 +0000
+Subject: [PATCH 7/7] perf(muse): draft trees instead of one chain
+
+The drafter's lattice holds many likely continuations, and a chain checks
+only one. The runner now grows a tree over all sessions of a step, most
+likely row first, and stops at the size with the most expected tokens per
+millisecond. The target checks the rows of a tree in one forward, the
+sampler walks down the rows it selects, and their keys and values move to
+where decoding one token at a time would have put them. The output stays
+the same bit for bit, and so do the draws of the sampler.
+
+A tree that is a single chain runs as one, and so do copies found in the
+prompt. --draft-tree=false restores the chains. GGUF models keep them.
+---
+ README.md                   |   1 +
+ draft_policy.cpp            | 197 ++++++++++++++++++++++++++++++++++++
+ draft_policy.hpp            |  69 +++++++++++++
+ engine.cpp                  |  13 ++-
+ engine.hpp                  |  13 +++
+ extension.json              |   7 ++
+ runner.cpp                  | 121 ++++++++++++++++++----
+ tests/draft_policy_test.cpp |  91 +++++++++++++++++
+ tests/session_test.cpp      |  82 +++++++++++++++
+ 9 files changed, 570 insertions(+), 24 deletions(-)
+
+diff --git a/README.md b/README.md
+index e57ed2e..58fa634 100644
+--- a/README.md
++++ b/README.md
+@@ -150,6 +150,7 @@ The first image loads the encoder, which then keeps about 4 GB of memory. A
+ | `--speculative dflash2\|off` | `off` (`dflash2` with `--dflash-model`) | Draft with DFlash2 |
+ | `--dflash-model PATH` | | The drafter: Meta's directory or a GGUF file |
+ | `--current-date YYYY-MM-DD` | today | The date in the system prompt. By default a conversation keeps the date it began with, and a new one takes today's. A fixed date makes replies repeatable, but the model takes it for today |
++| `--draft-tree=false` | on | Drafts chains instead of trees. Replies are the same, trees are faster. Only INT4 drafts trees |
+ | `--cache-disk PATH` | | Keep prompts on disk. Hashes the weights at startup, about 7 seconds with the files in memory |
+ 
+ ## Documentation
+diff --git a/draft_policy.cpp b/draft_policy.cpp
+index 3d7048e..eece507 100644
+--- a/draft_policy.cpp
++++ b/draft_policy.cpp
+@@ -3,6 +3,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <numeric>
++#include <queue>
+ #include <utility>
+ 
+ namespace gufo::models::muse_glimmer {
+@@ -28,6 +29,31 @@ const DraftCosts kGgufCosts{
+                    93.5, 93.7, 94.3, 94.6, 94.9, 95.3},
+     .draft_ms = {0.0, 12.3, 13.8, 24.3, 26.2, 38.3, 40.5, 46.7, 47.7}};
+ 
++// Measured on a Radeon 8060S, the forwards as two chains from 17 rows on.
++const TreeCosts kInt4TreeCosts{
++    .depth = {2048.0, 35000.0, 133000.0},
++    .forward_ms =
++        {{{0.0,  66.2, 66.2, 66.3, 66.6, 66.9, 67.1, 67.2, 67.4, 68.2, 68.3,
++           68.4, 68.7, 69.1, 69.4, 69.3, 69.6, 89.9, 89.8, 89.8, 90.0, 90.2,
++           90.4, 90.6, 90.9, 91.4, 91.5, 91.7, 91.9, 92.0, 92.2, 92.5, 92.6},
++          {0.0,   67.7,  67.8,  68.1,  68.5,  69.4, 69.9, 70.1,  70.4,
++           72.4,  72.6,  72.5,  72.8,  73.8,  74.1, 74.0, 74.4,  96.5,
++           96.6,  96.8,  96.9,  97.7,  98.0,  98.1, 98.4, 100.2, 100.4,
++           100.7, 100.8, 101.5, 101.7, 102.0, 102.2},
++          {0.0,   73.2,  73.3,  73.7,  74.3,  76.6,  77.4,  77.8,  78.4,
++           82.9,  83.4,  83.6,  84.1,  87.0,  87.6,  87.8,  88.5,  115.5,
++           116.0, 116.3, 117.2, 119.7, 120.1, 120.7, 121.1, 125.7, 126.1,
++           126.6, 126.8, 129.6, 130.3, 130.7, 131.1}}},
++    .tree_ms = {{{0.0, 0.0, 0.2, 0.4, 0.3, 0.3, 0.4, 0.4, 0.4, 0.3, 0.3, 0.3,
++                  0.3, 0.3, 0.3, 0.3, 0.3},
++                 {0.0, 0.0, 0.7, 0.7, 0.7, 0.8, 0.9, 1.0, 1.0, 0.6, 0.6, 0.6,
++                  0.6, 0.6, 0.7, 0.7, 0.8},
++                 {0.0, 0.0, 0.8, 0.9, 0.9, 0.9, 1.2, 1.4, 1.6, 1.6, 2.0, 2.1,
++                  2.4, 1.4, 1.9, 2.1, 2.4}}},
++    .draft_ms = kInt4Costs.draft_ms,
++    .host_ms = 0.2,
++    .row_ms = 0.01};
++
+ DraftChain WalkLattice(std::span<const std::int32_t> candidates,
+                        std::span<const float> scores, std::size_t drafts,
+                        std::size_t top_k,
+@@ -152,6 +178,177 @@ std::vector<std::size_t> ChooseWidths(std::span<const DraftChain> chains,
+   return best;
+ }
+ 
++bool DraftTree::IsChain() const {
++  for (std::size_t i = 1; i < parents.size(); ++i) {
++    if (parents[i] + std::size_t{1} != i)
++      return false;
++  }
++  return true;
++}
++
++TreeCalibration::TreeCalibration() {
++  constexpr double kWeight = 16.0;
++  for (std::size_t b = 0; b < kBins; ++b) {
++    const double i = static_cast<double>(b);
++    const double middle =
++        b >= 20 ? 0.5 + (i - 19.5) / 40.0 : std::exp2((i - 19.5) / 2.0 - 1.0);
++    seen_[b] = kWeight;
++    accepted_[b] = kWeight * std::min(0.97, middle);
++  }
++}
++
++std::size_t TreeCalibration::Bin(float confidence) {
++  const double c = confidence;
++  if (c >= 0.5)
++    return std::min<std::size_t>(
++        39, 20 + static_cast<std::size_t>((c - 0.5) * 40.0));
++  const double halves = -2.0 * std::log2(2.0 * std::max(c, 1e-9));
++  return halves >= 19.0 ? 0 : 19 - static_cast<std::size_t>(halves);
++}
++
++double TreeCalibration::Estimate(float confidence) const {
++  if (!std::isfinite(confidence))
++    return 0.0;
++  const std::size_t b = Bin(confidence);
++  return accepted_[b] / seen_[b];
++}
++
++void TreeCalibration::Observe(float confidence, bool accepted) {
++  constexpr double kWindow = 4096.0;
++  if (!std::isfinite(confidence))
++    return;
++  const std::size_t b = Bin(confidence);
++  seen_[b] += 1.0;
++  accepted_[b] += accepted ? 1.0 : 0.0;
++  if (seen_[b] > kWindow) {
++    seen_[b] /= 2.0;
++    accepted_[b] /= 2.0;
++  }
++}
++
++void TreeCalibration::Observe(const DraftTree& tree,
++                              std::span<const std::uint32_t> path) {
++  for (std::size_t i = 0; i < path.size(); ++i) {
++    for (std::size_t row = path[i] + std::size_t{1}; row < tree.rows(); ++row) {
++      if (tree.parents[row] == path[i])
++        Observe(tree.confidence[row],
++                i + 1 < path.size() && path[i + 1] == row);
++    }
++  }
++}
++
++namespace {
++
++template<std::size_t N>
++double AtDepth(const std::array<double, TreeCosts::kDepths>& depth,
++               const std::array<std::array<double, N>, TreeCosts::kDepths>& ms,
++               double position, std::size_t rows) {
++  std::size_t i = 0;
++  while (i + 2 < depth.size() && depth[i + 1] < position)
++    ++i;
++  const double part =
++      std::clamp((position - depth[i]) / (depth[i + 1] - depth[i]), 0.0, 1.0);
++  return std::lerp(At(ms[i], rows), At(ms[i + 1], rows), part);
++}
++
++}  // namespace
++
++double TreeCosts::Forward(double position, std::size_t rows) const {
++  return AtDepth(depth, forward_ms, position, rows);
++}
++
++double TreeCosts::Tree(double position, std::size_t rows) const {
++  return AtDepth(depth, tree_ms, position, rows);
++}
++
++std::vector<DraftTree> GrowTrees(std::span<const TreeSource> sources,
++                                 std::size_t top_k, std::size_t max_rows,
++                                 std::size_t other_rows,
++                                 std::size_t other_sessions,
++                                 const TreeCosts& costs) {
++  struct Next {
++    double reach;
++    std::size_t source;
++    std::uint8_t parent;
++    std::size_t place;  ///< drafts before it
++    std::size_t candidate;
++    float confidence;
++    bool operator<(const Next& other) const { return reach < other.reach; }
++  };
++  std::vector<DraftTree> trees;
++  std::vector<double> extra(sources.size());
++  std::priority_queue<Next> open;
++  std::vector<double> p(top_k);
++  const auto expand = [&](std::size_t source, std::size_t row,
++                          std::size_t place, std::size_t previous,
++                          double reach) {
++    const TreeSource& s = sources[source];
++    if (place >= s.drafts)
++      return;
++    const auto scores =
++        s.scores.subspan((place * top_k + previous) * top_k, top_k);
++    const double temperature =
++        s.temperature > 0.0F ? double{s.temperature} : 1.0;
++    const double top = *std::ranges::max_element(scores);
++    double total = 0.0;
++    for (std::size_t i = 0; i < top_k; ++i)
++      total += p[i] = std::exp((scores[i] - top) / temperature);
++    if (!std::isfinite(top) || !std::isfinite(total))
++      return;
++    for (std::size_t i = 0; i < top_k; ++i) {
++      const auto confidence = static_cast<float>(p[i] / total);
++      if (confidence > 1e-4F)
++        open.push({reach * s.calibration->Estimate(confidence), source,
++                   static_cast<std::uint8_t>(row), place, i, confidence});
++    }
++  };
++  double depth = 0.0;
++  for (std::size_t i = 0; i < sources.size(); ++i) {
++    trees.push_back({{sources[i].token}, {0}, {1.0F}});
++    depth += double{sources[i].position} / static_cast<double>(sources.size());
++    expand(i, 0, 0, 0, 1.0);
++  }
++  std::size_t rows = sources.size();
++  auto expected = static_cast<double>(rows + other_sessions);
++  double tree_ms = 0.0;
++  const auto rate = [&] {
++    const std::size_t all = rows + other_rows;
++    return expected / (At(costs.draft_ms, sources.size()) + costs.host_ms +
++                       costs.row_ms * static_cast<double>(all) +
++                       costs.Forward(depth, all) + tree_ms);
++  };
++  std::vector<std::size_t> best(sources.size(), 1);
++  double best_rate = rate();
++  while (rows < max_rows && !open.empty()) {
++    const Next next = open.top();
++    open.pop();
++    const TreeSource& s = sources[next.source];
++    DraftTree& tree = trees[next.source];
++    if (tree.rows() >= s.max_rows)
++      continue;
++    const std::size_t row = tree.rows();
++    tree.tokens.push_back(s.candidates[next.place * top_k + next.candidate]);
++    tree.parents.push_back(next.parent);
++    tree.confidence.push_back(next.confidence);
++    ++rows;
++    expected += next.reach;
++    tree_ms -= extra[next.source];
++    tree_ms += extra[next.source] = costs.Tree(s.position, row + 1);
++    if (rate() > best_rate) {
++      best_rate = rate();
++      for (std::size_t i = 0; i < trees.size(); ++i)
++        best[i] = trees[i].rows();
++    }
++    expand(next.source, row, next.place + 1, next.candidate, next.reach);
++  }
++  for (std::size_t i = 0; i < trees.size(); ++i) {
++    trees[i].tokens.resize(best[i]);
++    trees[i].parents.resize(best[i]);
++    trees[i].confidence.resize(best[i]);
++  }
++  return trees;
++}
++
+ bool DraftBackoff::Draft() {
+   if (skip_ == 0)
+     return true;
+diff --git a/draft_policy.hpp b/draft_policy.hpp
+index 70a7ec3..0f909f4 100644
+--- a/draft_policy.hpp
++++ b/draft_policy.hpp
+@@ -60,6 +60,75 @@ extern const DraftCosts kGgufCosts;  ///< Unsloth's UD-IQ4_XS
+     std::span<const DraftChain> chains, const DraftCalibration& calibration,
+     std::size_t max_rows, const DraftCosts& costs = kInt4Costs);
+ 
++/// Drafts that branch, by row. Row 0 is the request's own token, and every
++/// other row follows its parent, a row before it.
++struct DraftTree {
++  std::vector<std::int32_t> tokens;
++  std::vector<std::uint8_t> parents;
++  std::vector<float> confidence;  ///< after the parent; 1 for row 0
++
++  [[nodiscard]] std::size_t rows() const { return tokens.size(); }
++  /// Whether each row follows the one before it.
++  [[nodiscard]] bool IsChain() const;
++};
++
++/// DraftCalibration for trees, whose drafts are less likely ones too: the
++/// bins below a half are half an octave wide.
++class TreeCalibration {
++public:
++  TreeCalibration();
++  [[nodiscard]] double Estimate(float confidence) const;
++  void Observe(float confidence, bool accepted);
++  /// Observes every draft after a row of `path`, the rows that were kept.
++  void Observe(const DraftTree& tree, std::span<const std::uint32_t> path);
++
++private:
++  static constexpr std::size_t kBins = 40;
++  [[nodiscard]] static std::size_t Bin(float confidence);
++  std::array<double, kBins> seen_{}, accepted_{};
++};
++
++/// Milliseconds of a step that verifies trees. Those of a forward are measured
++/// at three depths, between which they are interpolated.
++struct TreeCosts {
++  static constexpr std::size_t kDepths = 3;
++  std::array<double, kDepths> depth;
++  /// by all rows
++  std::array<std::array<double, 33>, kDepths> forward_ms;
++  /// what a tree adds to a chain, by its rows
++  std::array<std::array<double, 17>, kDepths> tree_ms;
++  std::array<double, 9> draft_ms;  ///< by sessions
++  /// The host's time beside the forward: of a step, and of each row's logits.
++  /// Sampling takes 0.07 ms for each token kept, which moves no maximum of
++  /// tokens per millisecond.
++  double host_ms, row_ms;
++
++  [[nodiscard]] double Forward(double position, std::size_t rows) const;
++  [[nodiscard]] double Tree(double position, std::size_t rows) const;
++};
++extern const TreeCosts kInt4TreeCosts;
++
++/// A lattice (see WalkLattice) to grow a tree from.
++struct TreeSource {
++  std::span<const std::int32_t> candidates;
++  std::span<const float> scores;
++  std::size_t drafts;    ///< most drafts one after another
++  std::size_t max_rows;  ///< most rows of the tree
++  float temperature;     ///< 0 for a greedy request
++  std::int32_t token;    ///< of row 0
++  std::uint32_t position;
++  const TreeCalibration* calibration;
++};
++/// Grows the sources' trees together, always by the draft most likely to be
++/// reached and accepted, up to `max_rows` rows in all, and keeps the rows that
++/// give the most tokens per millisecond. The forward also evaluates
++/// `other_rows` rows of `other_sessions` that did not draft. No row follows
++/// one whose scores are not all finite.
++[[nodiscard]] std::vector<DraftTree> GrowTrees(
++    std::span<const TreeSource> sources, std::size_t top_k,
++    std::size_t max_rows, std::size_t other_rows = 0,
++    std::size_t other_sessions = 0, const TreeCosts& costs = kInt4TreeCosts);
++
+ /// Stops drafting for a request whose drafts do not pay for themselves, and
+ /// tries again later.
+ class DraftBackoff {
+diff --git a/engine.cpp b/engine.cpp
+index cf540d8..48fe1ce 100644
+--- a/engine.cpp
++++ b/engine.cpp
+@@ -108,18 +108,19 @@ void Engine::Decode(std::span<Session* const> sessions,
+ void Engine::Verify(std::span<const Sequence> sequences) {
+   std::vector<rocm::Executor::Run> runs;
+   std::vector<std::int32_t> tokens;
+-  for (const auto& [session, next] : sequences) {
++  for (const auto& [session, next, tree] : sequences) {
+     if (next.empty() || next.size() > kMaxSessionRows ||
+         next.size() > options_.max_context - session->position)
+       throw std::invalid_argument("muse_glimmer: decode out of range");
+     tokens.insert(tokens.end(), next.begin(), next.end());
+     runs.push_back({.cache = session->cache.get(),
+                     .rows = static_cast<std::uint32_t>(next.size()),
+-                    .first_position = session->position});
++                    .first_position = session->position,
++                    .tree = tree});
+   }
+   if (tokens.empty() || tokens.size() > kMaxVerifyRows)
+     throw std::invalid_argument("muse_glimmer: decode out of range");
+-  for (const auto& [session, next] : sequences)
++  for (const auto& [session, next, tree] : sequences)
+     Announce(*session, static_cast<std::uint32_t>(next.size()));
+   (void)decode_.Forward(runs, tokens,
+                         static_cast<std::uint32_t>(tokens.size()));
+@@ -133,6 +134,12 @@ std::span<const float> Engine::VerifiedLogits(std::size_t row) const {
+   return std::span(rows_).subspan(row * vocab, vocab);
+ }
+ 
++void Engine::KeepPaths(std::span<const KeptPath> paths) {
++  for (const auto& path : paths)
++    decode_.KeepPath(*path.session->cache, path.first_position, path.rows);
++  decode_.Synchronize();
++}
++
+ void Engine::Accept(Session& session, std::size_t row) const {
+   const auto logits = VerifiedLogits(row);
+   session.logits.assign(logits.begin(), logits.end());
+diff --git a/engine.hpp b/engine.hpp
+index 4cafdde..04d38ac 100644
+--- a/engine.hpp
++++ b/engine.hpp
+@@ -83,6 +83,9 @@ public:
+   struct Sequence {
+     Session* session;
+     std::span<const std::int32_t> tokens;
++    /// When non-null, the tokens are the rows of this tree and not one after
++    /// another. KeepPaths must follow before the session's next forward.
++    const rocm::TreeRows* tree{nullptr};
+   };
+   /// Most tokens of one Verify. The wide products give a row the bits of the
+   /// narrow ones.
+@@ -94,6 +97,16 @@ public:
+   /// Logits after token `row` of the last Verify, counting through all
+   /// sequences.
+   [[nodiscard]] std::span<const float> VerifiedLogits(std::size_t row) const;
++  /// The rows of a verified tree that a session at `first_position` before it
++  /// went through, from row 0 on.
++  struct KeptPath {
++    Session* session;
++    std::uint32_t first_position;
++    std::span<const std::uint32_t> rows;
++  };
++  /// Puts the paths' keys and values where decoding their tokens one at a time
++  /// would have.
++  void KeepPaths(std::span<const KeptPath> paths);
+   /// Moves a session past the verified token of `row`, its next one.
+   void Accept(Session& session, std::size_t row) const;
+ 
+diff --git a/extension.json b/extension.json
+index 5b5b1e7..908d625 100644
+--- a/extension.json
++++ b/extension.json
+@@ -33,6 +33,13 @@
+       "commands": ["serve", "bench", "prompt"],
+       "providers": ["muse-glimmer"],
+       "help": "Date the system prompt names, YYYY-MM-DD (default: today)"
++    },
++    {
++      "name": "--draft-tree",
++      "type": "boolean",
++      "commands": ["serve", "bench", "prompt"],
++      "providers": ["muse-glimmer"],
++      "help": "Draft trees instead of chains; replies are the same (default: true, INT4 only)"
+     }
+   ],
+   "targets": {
+diff --git a/runner.cpp b/runner.cpp
+index 5d4f963..86b988d 100644
+--- a/runner.cpp
++++ b/runner.cpp
+@@ -148,7 +148,7 @@ public:
+   Runner(std::shared_ptr<Engine> engine, std::unique_ptr<Tokenizer> tokenizer,
+          std::unique_ptr<vision::Encoder> vision, cache::Identity identity,
+          bool durable, std::string model_id, std::string fixed_date,
+-         std::filesystem::path dates_file)
++         std::filesystem::path dates_file, bool draft_trees)
+       : engine_(std::move(engine)),
+         vision_(std::move(vision)),
+         tokenizer_(std::move(tokenizer)),
+@@ -157,6 +157,7 @@ public:
+         model_id_(std::move(model_id)),
+         fixed_date_(std::move(fixed_date)),
+         dates_(std::move(dates_file)),
++        draft_trees_(draft_trees),
+         start_(Special("<|start|>")),
+         message_(Special("<|message|>")),
+         eom_(Special("<|eom|>")),
+@@ -703,6 +704,9 @@ private:
+       sampling::SamplerState sampler;  ///< Past the step's tokens.
+       std::vector<std::int32_t> tokens;
+       DraftChain chain;
++      DraftTree tree;
++      rocm::TreeRows tree_rows{};
++      std::vector<std::uint32_t> path;  ///< The rows of `tokens` kept.
+       std::size_t drafted{0};
+       std::size_t lookup_start{0};
+       std::size_t lookup_count{0};
+@@ -797,7 +801,44 @@ private:
+         requests.push_back({&lane.state->session(), lane.tokens.front()});
+       }
+     }
+-    if (!requests.empty()) {
++    if (!requests.empty() && draft_trees_) {
++      engine_->Draft(requests);
++      std::vector<TreeSource> sources;
++      for (std::size_t i = 0; i < drafting.size(); ++i) {
++        const Lane& lane = *drafting[i];
++        const Session& session = lane.state->session();
++        const auto lattice = engine_->Lattice(i);
++        constexpr std::size_t k = rocm::kCandidates;
++        const std::size_t left =
++            engine_->options().max_context - session.position;
++        const std::size_t drafts = std::min<std::size_t>(
++            {Engine::kMaxDrafts, lane.decode->max_tokens - 1, left - 1});
++        const float temperature = lane.sampler.config().temperature;
++        sources.push_back(
++            {.candidates = {lattice.candidates, drafts * k},
++             .scores = {lattice.scores, drafts * k * k},
++             .drafts = drafts,
++             .max_rows = std::min<std::size_t>(Engine::kMaxSessionRows, left),
++             .temperature = temperature,
++             .token = lane.tokens.front(),
++             .position = session.position,
++             .calibration = &tree_calibration_[temperature > 0.0F ? 1 : 0]});
++      }
++      const std::size_t others = lanes.size() - drafting.size();
++      const std::size_t copied =
++          Engine::kMaxVerifyRows - lanes.size() - budget_rows;
++      auto trees =
++          GrowTrees(sources, rocm::kCandidates, budget_rows + drafting.size(),
++                    others + copied, others);
++      for (std::size_t i = 0; i < drafting.size(); ++i) {
++        Lane& lane = *drafting[i];
++        lane.tree = std::move(trees[i]);
++        lane.drafted = lane.tree.rows() - 1;
++        lane.tokens = lane.tree.tokens;
++        if (!lane.tree.IsChain())
++          lane.tree_rows = rocm::MakeTree(lane.tree.parents);
++      }
++    } else if (!requests.empty()) {
+       engine_->Draft(requests);
+       std::vector<DraftChain> chains;
+       for (std::size_t i = 0; i < drafting.size(); ++i) {
+@@ -831,18 +872,25 @@ private:
+     std::vector<Engine::Sequence> sequences;
+     std::size_t rows = 0;
+     for (const Lane& lane : lanes) {
+-      sequences.push_back({&lane.state->session(), lane.tokens});
++      sequences.push_back(
++          {&lane.state->session(), lane.tokens,
++           lane.tree_rows.rows != 0 ? &lane.tree_rows : nullptr});
+       rows += lane.tokens.size();
+     }
+     engine_->Verify(sequences);
+     std::size_t row = 0;
++    std::vector<Engine::KeptPath> paths;
+     for (Lane& lane : lanes) {
++      const std::uint32_t first = lane.state->session().position;
+       try {
+-        KeepVerified(*lane.state, row, lane.tokens, lane.sampler, *lane.step);
++        KeepVerified(*lane.state, row, lane.tokens, lane.tree.parents,
++                     lane.sampler, *lane.step, &lane.path);
+         lane.decode->sampler.get().CopyDrawStateFrom(lane.sampler);
+       } catch (...) {
+         lane.step->failure = std::current_exception();
+       }
++      if (lane.tree_rows.rows != 0)
++        paths.push_back({&lane.state->session(), first, lane.path});
+       row += lane.tokens.size();
+       const std::size_t kept = lane.step->selections.size();
+       if (lane.lookup_count > 0) {
+@@ -853,18 +901,24 @@ private:
+         lane.step->draft_accepted_tokens = kept - 1;
+         continue;
+       }
+-      if (!lane.chain.tokens.empty())
++      if (!lane.chain.tokens.empty() || lane.tree.rows() != 0)
+         lane.state->backoff.Observe(kept, drafting.size(), rows, Costs());
+       if (lane.drafted == 0)
+         continue;
+       lane.step->draft_rounds = 1;
+       lane.step->draft_tokens = lane.drafted;
+       lane.step->draft_accepted_tokens = kept - 1;
+-      auto& calibration =
+-          calibration_[lane.sampler.config().temperature > 0.0F ? 1 : 0];
++      const std::size_t kind = lane.sampler.config().temperature > 0.0F ? 1 : 0;
++      if (lane.tree.rows() != 0) {
++        tree_calibration_[kind].Observe(lane.tree, lane.path);
++        continue;
++      }
++      auto& calibration = calibration_[kind];
+       for (std::size_t i = 0; i < std::min(lane.drafted, kept); ++i)
+         calibration.Observe(lane.chain.confidence[i], i + 1 < kept);
+     }
++    if (!paths.empty())
++      engine_->KeepPaths(paths);
+     return steps;
+   }
+ 
+@@ -895,21 +949,38 @@ private:
+   }
+ 
+   /// Moves the session past tokens[0], which `step` holds, and past each draft
+-  /// after it that is what the sampler selects there.
++  /// after it that is what the sampler selects there. The tokens follow one
++  /// another, or their `parents` if those are given. `path` receives the rows
++  /// kept.
+   void KeepVerified(State& state, std::size_t row,
+                     std::span<const std::int32_t> tokens,
+-                    sampling::SamplerState& sampler,
+-                    ext::TextDecodeStep& step) const {
+-    std::size_t accepted = 0;
++                    std::span<const std::uint8_t> parents,
++                    sampling::SamplerState& sampler, ext::TextDecodeStep& step,
++                    std::vector<std::uint32_t>* path) const {
++    /// The first row from `from` on that follows row `i`, and is `token` if
++    /// one is given; tokens.size() without one.
++    const auto child = [&](std::size_t i, std::size_t from,
++                           std::optional<std::int32_t> token) {
++      const std::size_t end =
++          parents.empty() ? std::min(i + 2, tokens.size()) : tokens.size();
++      for (; from < end; ++from) {
++        if ((parents.empty() || parents[from] == i) &&
++            (!token || tokens[from] == *token))
++          return from;
++      }
++      return tokens.size();
++    };
++    std::size_t i = 0;
+     const auto finish = [&] {
+-      const auto logits = engine_->VerifiedLogits(row + accepted);
++      const auto logits = engine_->VerifiedLogits(row + i);
+       state.session().logits.assign(logits.begin(), logits.end());
+     };
+-    for (std::size_t i = 0;; ++i) {
+-      accepted = i;
++    for (;;) {
++      path->push_back(static_cast<std::uint32_t>(i));
+       ++state.session().position;
+       Commit(state, static_cast<TokenId>(tokens[i]));
+-      if (i + 1 == tokens.size()) {
++      const std::size_t first = child(i, i + 1, {});
++      if (first == tokens.size()) {
+         finish();
+         return;
+       }
+@@ -922,7 +993,9 @@ private:
+         step.terminal_logprobs = std::move(selection.logprobs);
+         return;
+       }
+-      if (static_cast<std::int32_t>(selection.token) != tokens[i + 1]) {
++      const std::size_t next =
++          child(i, first, static_cast<std::int32_t>(selection.token));
++      if (next == tokens.size()) {
+         finish();
+         // The next step selects it again, with the same draw.
+         sampler.RestoreDrawState(draws);
+@@ -930,6 +1003,7 @@ private:
+       }
+       sampler.Accept(selection.token);
+       step.selections.push_back(std::move(selection));
++      i = next;
+     }
+   }
+ 
+@@ -959,6 +1033,7 @@ private:
+   std::string model_id_;
+   std::string fixed_date_;  ///< --current-date; empty for the day's own
+   mutable ConversationDates dates_;  ///< Unused with a fixed date.
++  bool draft_trees_;
+   TokenId start_, message_, eom_, eot_, end_of_text_;
+   std::vector<TokenId> close_thought_, close_into_answer_;
+   vision::ImageTokens image_tokens_;
+@@ -966,6 +1041,7 @@ private:
+   /// steps one at a time.
+   mutable DraftCalibration calibration_[2] = {DraftCalibration(false),
+                                               DraftCalibration(true)};
++  mutable TreeCalibration tree_calibration_[2];
+ };
+ 
+ /// Everything a checkpoint's meaning depends on. Without `artifact` it names
+@@ -1066,6 +1142,8 @@ std::shared_ptr<ext::TextModelRunner> CreateMuseGlimmerRunner(
+         return fail("--current-date takes a date, YYYY-MM-DD");
+       fixed_date = *date;
+     }
++    const auto* trees =
++        ext::FindOption<bool>(options.provider_options, "--draft-tree");
+     std::string why;
+     std::unique_ptr<Tokenizer> tokenizer;
+     if (!is_gguf) {
+@@ -1147,11 +1225,12 @@ std::shared_ptr<ext::TextModelRunner> CreateMuseGlimmerRunner(
+         std::make_shared<Engine>(std::move(model), std::move(draft),
+                                  EngineOptions{.max_context = context});
+     auto identity = Identity(*engine, artifact);
+-    return std::make_shared<Runner>(std::move(engine), std::move(tokenizer),
+-                                    std::move(vision), std::move(identity),
+-                                    durable, std::move(model_id),
+-                                    std::move(fixed_date),
+-                                    std::move(dates_file));
++    const bool draft_trees =
++        config.qat_rounding && (trees == nullptr || *trees);
++    return std::make_shared<Runner>(
++        std::move(engine), std::move(tokenizer), std::move(vision),
++        std::move(identity), durable, std::move(model_id),
++        std::move(fixed_date), std::move(dates_file), draft_trees);
+   } catch (const std::exception& exception) {
+     return fail(exception.what());
+   }
+diff --git a/tests/draft_policy_test.cpp b/tests/draft_policy_test.cpp
+index cff6a60..701a33e 100644
+--- a/tests/draft_policy_test.cpp
++++ b/tests/draft_policy_test.cpp
+@@ -1,8 +1,10 @@
+ #include "draft_policy.hpp"
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <limits>
+ #include <numeric>
++#include <span>
+ #include <vector>
+ 
+ #include "check.hpp"
+@@ -125,6 +127,94 @@ void TestWidths() {
+   CHECK(rows(0.995F) > 28 && rows(0.05F) <= 16);
+ }
+ 
++TreeSource Source(const TreeCalibration& calibration,
++                  std::span<const float> scores = kScores) {
++  return {.candidates = kCandidates,
++          .scores = scores,
++          .drafts = 2,
++          .max_rows = 16,
++          .temperature = 0.0F,
++          .token = 7,
++          .position = 100,
++          .calibration = &calibration};
++}
++
++void TestTrees() {
++  const TreeCalibration calibration;
++  // The likeliest drafts come first: 10 and its successor, then 11 and its.
++  const TreeSource source = Source(calibration);
++  const auto one = GrowTrees(std::span(&source, 1), 3, 16).front();
++  CHECK(one.rows() >= 5 && one.parents.size() == one.rows());
++  CHECK(std::ranges::equal(std::span(one.tokens).first(5),
++                           std::vector<std::int32_t>{7, 10, 21, 11, 20}));
++  CHECK(std::ranges::equal(std::span(one.parents).first(5),
++                           std::vector<std::uint8_t>{0, 0, 1, 0, 3}));
++  CHECK(!one.IsChain());
++  CHECK(std::fabs(one.confidence[1] - 0.7214F) < 1e-3F);
++  CHECK(one.confidence[2] > 0.99F);
++
++  // Limits: rows of a tree, of all, and drafts one after another.
++  TreeSource narrow = source;
++  narrow.max_rows = 3;
++  const auto chain = GrowTrees(std::span(&narrow, 1), 3, 16).front();
++  CHECK(chain.rows() == 3 && chain.IsChain());
++  CHECK(GrowTrees(std::span(&source, 1), 3, 2).front().rows() == 2);
++  narrow = source;
++  narrow.drafts = 0;
++  CHECK(GrowTrees(std::span(&narrow, 1), 3, 16).front().rows() == 1);
++  narrow.drafts = 1;
++  const auto star = GrowTrees(std::span(&narrow, 1), 3, 16).front();
++  CHECK(star.rows() == 4);
++  for (const auto parent : star.parents)
++    CHECK(parent == 0);
++
++  // Together, each tree is one of its own source, and the rows are shared.
++  std::vector<float> flat(kScores.size(), 0.0F);
++  const TreeSource two[] = {source, Source(calibration, flat)};
++  const auto both = GrowTrees(two, 3, 7);
++  CHECK(both.size() == 2 && both[0].rows() + both[1].rows() <= 7);
++  CHECK(both[0].rows() >= 3 && both[1].rows() >= 3);
++  CHECK(both[0].tokens[1] == 10 && both[0].tokens[2] == 21);
++
++  // No row follows scores that are not finite.
++  auto scores = kScores;
++  scores[9] = std::numeric_limits<float>::quiet_NaN();
++  const TreeSource broken = Source(calibration, scores);
++  const auto rest = GrowTrees(std::span(&broken, 1), 3, 16).front();
++  for (std::size_t i = 1; i < rest.rows(); ++i)
++    CHECK(rest.parents[i] == 0 || rest.tokens[rest.parents[i]] != 10);
++  scores.assign(scores.size(), std::numeric_limits<float>::infinity());
++  const TreeSource none = Source(calibration, scores);
++  CHECK(GrowTrees(std::span(&none, 1), 3, 16).front().rows() == 1);
++
++  // A forward that other sessions fill to 16 rows is not made longer for
++  // drafts that hardly add to it.
++  TreeCalibration doubtful;
++  for (int i = 0; i < 4000; ++i)
++    doubtful.Observe(1.0F / 3.0F, i % 20 == 0);
++  const TreeSource unsure = Source(doubtful, flat);
++  CHECK(GrowTrees(std::span(&unsure, 1), 3, 16, 0, 0).front().rows() > 1);
++  CHECK(GrowTrees(std::span(&unsure, 1), 3, 16, 15, 1).front().rows() == 1);
++
++  // Outcomes are observed at each row that was reached.
++  TreeCalibration learned;
++  const std::vector<std::uint32_t> path{0, 3};
++  for (int i = 0; i < 200; ++i)
++    learned.Observe(one, path);
++  CHECK(learned.Estimate(one.confidence[1]) < 0.1);
++  CHECK(learned.Estimate(one.confidence[3]) > 0.9);
++  CHECK(learned.Estimate(one.confidence[4]) < 0.1);
++  double last = 0.0;
++  for (const float c :
++       {0.0F, 1e-3F, 0.01F, 0.1F, 0.3F, 0.499F, 0.5F, 0.8F, 1.0F}) {
++    CHECK(calibration.Estimate(c) >= last);
++    last = calibration.Estimate(c);
++  }
++  const float nan = std::numeric_limits<float>::quiet_NaN();
++  learned.Observe(nan, true);
++  CHECK(learned.Estimate(nan) == 0.0);
++}
++
+ void TestBackoff() {
+   DraftBackoff backoff;
+   for (int i = 0; i < 64; ++i) {  // pays
+@@ -152,6 +242,7 @@ int main() {
+   TestNonFinite();
+   TestCoupled();
+   TestWidths();
++  TestTrees();
+   TestBackoff();
+   return 0;
+ }
+diff --git a/tests/session_test.cpp b/tests/session_test.cpp
+index 874a002..6a7a60d 100644
+--- a/tests/session_test.cpp
++++ b/tests/session_test.cpp
+@@ -9,6 +9,7 @@
+ #include <fstream>
+ #include <gufo/ext/transfer_pool.hpp>
+ #include <memory>
++#include <random>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -19,6 +20,7 @@
+ #include "reference.hpp"
+ #include "runner.hpp"
+ #include "tiny_model.hpp"
++#include "tree_shapes.hpp"
+ 
+ using namespace gufo::models::muse_glimmer;
+ namespace cache = gufo::cache;
+@@ -349,6 +351,86 @@ void Run(const test::TinyModel& files, const test::TinyDraft* draft_files) {
+                                std::span(turns[i]).subspan(t * vocab, vocab)));
+   }
+ 
++  // Trees and chains of several sessions in one Verify have the logits of
++  // decoding each row's way alone, and the kept way leaves the same state,
++  // also where the ring wraps and into the next checkpoint.
++  std::mt19937 random(5);
++  const std::uint32_t ring = engine->RingRows();
++  cache::Slot* const slots[] = {source.get(), target.get(), third.get()};
++  for (int round = 0; round < 24; ++round) {
++    const std::size_t lanes = 1 + round % 3;
++    std::vector<Checkpoint> before(lanes);
++    std::vector<std::vector<std::int32_t>> rows(lanes);
++    std::vector<std::vector<std::uint8_t>> parents(lanes);
++    std::vector<rocm::TreeRows> trees(lanes);
++    std::vector<Engine::Sequence> all;
++    for (std::size_t i = 0; i < lanes; ++i) {
++      CHECK(adapter.Invalidate(*slots[i]));
++      prefill(*slots[i], round % 4 == 3 ? 2 * ring - 1 - random() % 14
++                                        : 1 + random() % 560);
++      before[i] = copies.Capture(*slots[i], 64, true);
++      const std::uint32_t count = 2 + random() % (lanes == 1 ? 15 : 9);
++      // Shape 0 is a chain; the first of several is given as one.
++      const bool chain = lanes > 1 && i == 0 && round % 2 == 0;
++      parents[i] = test::TreeShape(
++          chain ? 0 : std::uint32_t(round) % test::kTreeShapes, count, random);
++      rows[i].resize(count);
++      for (auto& token : rows[i])
++        token = std::int32_t(random() % 16);
++      trees[i] = rocm::MakeTree(parents[i]);
++      all.push_back(
++          {&session(*slots[i]), rows[i], chain ? nullptr : &trees[i]});
++    }
++    engine->Verify(all);
++    std::vector<std::vector<float>> got;
++    std::size_t total = 0;
++    for (const auto& some : rows)
++      total += some.size();
++    for (std::size_t r = 0; r < total; ++r) {
++      const auto logits = engine->VerifiedLogits(r);
++      got.emplace_back(logits.begin(), logits.end());
++    }
++    std::vector<std::vector<std::uint32_t>> kept(lanes);
++    std::vector<Engine::KeptPath> paths;
++    std::size_t first = 0;
++    for (std::size_t i = 0; i < lanes; first += rows[i++].size()) {
++      kept[i] =
++          test::TreePath(parents[i], std::uint32_t(random() % rows[i].size()));
++      Session& s = session(*slots[i]);
++      if (all[i].tree != nullptr)
++        paths.push_back({&s, s.position, kept[i]});
++      for (const std::uint32_t row : kept[i])
++        engine->Accept(s, first + row);
++    }
++    engine->KeepPaths(paths);
++    first = 0;
++    const auto alone = adapter.CreateSlot(guard);
++    for (std::size_t i = 0; i < lanes; first += rows[i++].size()) {
++      Session* s = &session(*alone);
++      const auto follow = [&](const std::vector<std::uint32_t>& path) {
++        copies.Restore(*alone, before[i], 64);
++        s = &session(*alone);
++        for (const std::uint32_t row : path) {
++          engine->Decode(std::span(&s, 1), std::span(&rows[i][row], 1));
++          CHECK(s->logits == got[first + row]);
++        }
++      };
++      for (std::uint32_t row = 0; row < rows[i].size(); ++row)
++        follow(test::TreePath(parents[i], row));
++      follow(kept[i]);
++      CHECK(copies.Capture(*slots[i], 64, true).bytes ==
++            copies.Capture(*alone, 64, true).bytes);
++      if (engine->has_drafter()) {
++        const Engine::DraftRequest both[] = {{&session(*slots[i]), 3}, {s, 3}};
++        engine->Draft(both);
++        constexpr std::size_t k = rocm::kCandidates;
++        CHECK(std::memcmp(engine->Lattice(0).scores, engine->Lattice(1).scores,
++                          Engine::kMaxDrafts * k * k * sizeof(float)) == 0);
++      }
++      CHECK(decode(*slots[i], 3) == decode(*alone, 3));
++    }
++  }
++
+   // Verifying several tokens equals decoding them, and drafting and rejected
+   // tokens leave no trace.
+   const auto lattice = [&](cache::Slot& slot) {
+-- 
+2.43.0
+
