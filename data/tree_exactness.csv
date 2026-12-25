@@ -1,0 +1,8 @@
+check,amount,differences
+logits of tree tokens vs. one token at a time,4622 tokens,0
+output of each of the 52 layers,240344 outputs,0
+"logits with 2 to 4 requests in one pass (chains, trees, mixed)",2481 tokens,0
+"replies on the three topics, chain vs. tree","69 replies, 101073 tokens",0
+"ShareGPT replies at concurrency 1, 2 and 4, chain vs. tree","200 replies each, 42680 tokens",0
+"continued, rewound, interrupted and restored sessions","20 replies each at concurrency 1 and 4, 5866 tokens",0
+restore from the disk cache after a server restart,"20 replies, 5866 tokens",0

@@ -63,3 +63,22 @@ Notes:
 - `prefill_power_modes.csv`: power, clock and temperature are read from the GPU driver once a second, leaving out the first 15 s of each read; energy covers the whole read. Power is package power (PPT), not power at the wall. The 254K Balanced value is the one in `prefill_long_context.csv`; it was not measured again.
 - `prefill_power_temperature.csv`: means over each minute. Minute 0 includes the start of the load.
 - `prefill_two_requests.csv`: 200 ShareGPT prompts, as in `gufo_speed.csv`. The values at concurrency 1, 4 and 8 in that file are from extension 0.2.0.
+
+## Tree speculative decoding on Gufo (TREE.md)
+
+| File | Used in | Contents |
+|---|---|---|
+| `tree_speed_topics.csv`, `tree_steps.csv` | TREE.md Fig. 3, Section 5 | Generation speed, tokens per step and step time on three topics |
+| `tree_speed_concurrency.csv` | TREE.md Fig. 4, Section 5 | Total speed and time to first token at concurrency 1, 2 and 4 |
+| `tree_long_context.csv` | TREE.md Section 5 | Prefill and generation speed with 32K, 35K and 133K inputs |
+| `tree_verify_cost.csv` | TREE.md Fig. 5, Sections 2 and 6 | Time of the main model by the number of tokens in a pass, at three depths |
+| `tree_overhead.csv` | TREE.md Section 4 | Time a tree adds to a chain with the same number of tokens |
+| `tree_exactness.csv` | TREE.md Section 4 | Checks that the output does not change |
+
+Notes:
+
+- Chain and tree are the same build, with `--draft-tree=false` and the default. Every value is from one run, with fixed seeds, so both generate the same text.
+- `tree_speed_topics.csv` leaves out the time to read the prompts; `tree_speed_concurrency.csv` includes it. Time to first token counts until the first visible text arrives.
+- The three topics were measured on a build that also logs each step; the computation is the same.
+- `tree_verify_cost.csv` was measured with chains. From 17 tokens on, the pass is shared by two requests.
+- `tree_overhead.csv` includes 0.025 ms to move the K/V of the accepted path and 0.012 ms to build the tree.

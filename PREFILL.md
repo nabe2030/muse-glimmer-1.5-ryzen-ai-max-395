@@ -166,6 +166,8 @@ If power limits the read, Performance should make it faster. We changed only the
 | Energy to read 128K once | 5.9 Wh | 7.5 Wh | +27% |
 | Peak GPU temperature (128K) | 81 °C | 100 °C | |
 
+Temperatures leave out the first 15 seconds of the read. With them included, the peak is 85 °C in Balanced and still 100 °C in Performance.
+
 One press of a button gave about as much as our kernel tuning. But power went up by 41%, and the temperature kept creeping up for the 9 minutes it took to read 254K. A 512K read takes close to 30 minutes and would leave even less headroom.
 
 Generation does not get faster because the clock already reaches 2.8 GHz in Balanced mode. We are staying with Balanced and see Performance as an option for reading one urgent document.

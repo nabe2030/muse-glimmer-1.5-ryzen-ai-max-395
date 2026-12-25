@@ -1,0 +1,4 @@
+concurrency,chain_total_tok_s,tree_total_tok_s,change_pct,chain_ttft_median_ms,tree_ttft_median_ms,chain_ttft_mean_ms,tree_ttft_mean_ms
+1,31.15,40.13,28.8,559,484,710,677
+2,51.98,60.08,15.6,711,680,1025,1011
+4,77.4,82.93,7.1,906,802,1244,1287

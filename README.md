@@ -22,6 +22,14 @@ We then worked on the weak point, reading long inputs. **A 512K-token conversati
 
 **Full results: [PREFILL.md](PREFILL.md)**
 
+## Update: faster generation on Gufo (December 25, 2026)
+
+Next came generation. **Tree speculative decoding makes it 26% faster for a single user (37.5 to 47.2 tok/s), and the replies stay identical.** The drafter had been proposing 16 candidates per position while only one path was used. The article explains how the tree is built, how the output stays bit-identical, and why the gain shrinks with concurrent requests. The patches for extension 0.6.1 are in [patches/v0.6.1/](patches/v0.6.1/README.md).
+
+![Generation speed, chain and tree](figures/tree_fig3_speed_c1.png)
+
+**Full results: [TREE.md](TREE.md)**
+
 The rest of this page is the first round of measurements, published on December 21–22, with its original numbers.
 
 ## TL;DR
@@ -278,8 +286,9 @@ By language, JavaScript (89.8%), Python (85.3%) and Rust (83.3%) were high, and 
 
 - `GUFO.md` — follow-up: Glimmer 1.5 on Gufo, with GembaBench
 - `PREFILL.md` — follow-up: faster prefill and a lasting KV cache on Gufo
-- `figures/` — figures used in the articles (`gufo_*` for GUFO.md, `prefill_*` for PREFILL.md)
-- `scripts/make_figs.py`, `scripts/make_figs_gufo.py`, `scripts/make_figs_prefill.py` — scripts that draw the figures
+- `TREE.md` — follow-up: faster generation with tree speculative decoding on Gufo
+- `figures/` — figures used in the articles (`gufo_*` for GUFO.md, `prefill_*` for PREFILL.md, `tree_*` for TREE.md)
+- `scripts/make_figs.py`, `scripts/make_figs_gufo.py`, `scripts/make_figs_prefill.py`, `scripts/make_figs_tree.py` — scripts that draw the figures
 - `data/` — measurement results (CSV)
 - `configs/` — launch settings used for the measurements (llama.cpp arguments, etc.)
-- `patches/` — unofficial patches for the Gufo extension (MIT license)
+- `patches/` — unofficial patches for the Gufo extension (MIT license): for 0.6.0 at the top, for 0.6.1 in `v0.6.1/`

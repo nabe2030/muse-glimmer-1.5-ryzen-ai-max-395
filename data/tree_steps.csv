@@ -1,0 +1,5 @@
+topic,chain_tokens_per_step,tree_tokens_per_step,chain_step_ms,tree_step_ms
+all,3.05,4.01,81.5,85.0
+server operations,3.51,4.53,89.0,94.6
+code,2.96,3.94,79.4,81.9
+Japanese prose,2.84,3.73,78.5,81.6
