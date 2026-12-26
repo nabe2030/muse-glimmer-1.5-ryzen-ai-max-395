@@ -82,3 +82,17 @@ Notes:
 - The three topics were measured on a build that also logs each step; the computation is the same.
 - `tree_verify_cost.csv` was measured with chains. From 17 tokens on, the pass is shared by two requests.
 - `tree_overhead.csv` includes 0.025 ms to move the K/V of the accepted path and 0.012 ms to build the tree.
+
+## Head-to-head with Qwen4 (QWEN4.md)
+
+| File | Used in | Contents |
+|---|---|---|
+| `qwen4_runs.csv` | QWEN4.md Fig. 1, Section 3 | Score and time of every run: 2 setups, 6 tasks, 3 runs each |
+| `qwen4_totals.csv` | QWEN4.md Fig. 2, Sections 3 to 5 | Speed, tokens, steps and model time over 18 runs, for the new and the previous measurements |
+| `qwen4_speed_by_prompt.csv` | QWEN4.md Fig. 3, Section 6 | Speed by prompt length during GembaBench |
+
+Notes:
+
+- `qwen4_runs.csv`: T3 has a second score for the plan revision (T3b), and its time covers both parts. `time_to_end_of_work_s` differs from `time_s` only for the two runs the watchdog stopped: it counts until the model finished its work and report. It is read from the logs, not measured again.
+- `qwen4_totals.csv`: tokens, steps and times come from the OpenCode records, speeds from the server logs. For Gufo 0.40.0 no server log was available, so its speeds also come from the OpenCode records. The number of failed tool calls is given only for the new measurements.
+- `qwen4_speed_by_prompt.csv`: the text differs between the two models, so each row also reflects what was being written. Glimmer 1.5 has only 33 requests of 150K tokens or more.

@@ -1,0 +1,11 @@
+setup,prompt_tokens,requests,generation_tok_s,prefill_tok_s
+Qwen4-35B-A3B + Gufo 0.45.0,under 20K,193,117.9,2794
+Qwen4-35B-A3B + Gufo 0.45.0,20K-50K,156,116.8,2920
+Qwen4-35B-A3B + Gufo 0.45.0,50K-100K,252,119.1,2834
+Qwen4-35B-A3B + Gufo 0.45.0,100K-150K,182,125.0,2686
+Qwen4-35B-A3B + Gufo 0.45.0,150K and over,172,123.9,2728
+Glimmer 1.5 + Gufo with tree drafts,under 20K,159,57.7,644
+Glimmer 1.5 + Gufo with tree drafts,20K-50K,100,46.1,591
+Glimmer 1.5 + Gufo with tree drafts,50K-100K,300,38.6,507
+Glimmer 1.5 + Gufo with tree drafts,100K-150K,160,39.3,433
+Glimmer 1.5 + Gufo with tree drafts,150K and over,33,31.0,379

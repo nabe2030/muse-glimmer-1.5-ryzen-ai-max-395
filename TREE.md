@@ -2,6 +2,10 @@
 
 In [our previous article](PREFILL.md) we worked on the weak point of Muse Glimmer 1.5 (30B), reading long inputs. This time it is generation. We added tree speculative decoding to the inference engine Gufo on the EVO-X2 (AMD Ryzen AI Max+ 395).
 
+> Japanese version (Qiita): https://qiita.com/nabe2030/items/0e73d129983135e2ab19
+
+> Follow-up (December 26, 2026): how this build compares with the latest Qwen4 setup on server-operations tasks is in [QWEN4.md](QWEN4.md).
+
 It started when we looked at what the drafter, the small model that guesses ahead, actually returns. It proposes many candidates every time, but only one path through them was ever used. If the rest could be used as well, the same amount of computation should take us further.
 
 ## TL;DR

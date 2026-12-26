@@ -30,6 +30,14 @@ Next came generation. **Tree speculative decoding makes it 26% faster for a sing
 
 **Full results: [TREE.md](TREE.md)**
 
+## Update: head-to-head with the latest Qwen4 (December 26, 2026)
+
+Finally, we measured Qwen4-35B-A3B again on Gufo 0.45.0 and compared it with Glimmer 1.5 and our patches. **On GembaBench the two are even: 159 and 156 points out of 166, with 4 h 29 min and 4 h 17 min of model time.** Qwen4 generates 3 times faster but writes 3.65 times as many tokens. This replaces the comparison with Qwen4 in the December 23 update above, where it ran on Gufo 0.40.0.
+
+![Speed, tokens and model time](figures/qwen4_fig2_speed_tokens_time.png)
+
+**Full results: [QWEN4.md](QWEN4.md)**
+
 The rest of this page is the first round of measurements, published on December 21–22, with its original numbers.
 
 ## TL;DR
@@ -287,8 +295,9 @@ By language, JavaScript (89.8%), Python (85.3%) and Rust (83.3%) were high, and 
 - `GUFO.md` — follow-up: Glimmer 1.5 on Gufo, with GembaBench
 - `PREFILL.md` — follow-up: faster prefill and a lasting KV cache on Gufo
 - `TREE.md` — follow-up: faster generation with tree speculative decoding on Gufo
-- `figures/` — figures used in the articles (`gufo_*` for GUFO.md, `prefill_*` for PREFILL.md, `tree_*` for TREE.md)
-- `scripts/make_figs.py`, `scripts/make_figs_gufo.py`, `scripts/make_figs_prefill.py`, `scripts/make_figs_tree.py` — scripts that draw the figures
+- `QWEN4.md` — follow-up: head-to-head with the latest Qwen4 setup on GembaBench
+- `figures/` — figures used in the articles (`gufo_*` for GUFO.md, `prefill_*` for PREFILL.md, `tree_*` for TREE.md, `qwen4_*` for QWEN4.md)
+- `scripts/make_figs.py`, `scripts/make_figs_gufo.py`, `scripts/make_figs_prefill.py`, `scripts/make_figs_tree.py`, `scripts/make_figs_qwen4.py` — scripts that draw the figures
 - `data/` — measurement results (CSV)
 - `configs/` — launch settings used for the measurements (llama.cpp arguments, etc.)
 - `patches/` — unofficial patches for the Gufo extension (MIT license): for 0.6.0 at the top, for 0.6.1 in `v0.6.1/`

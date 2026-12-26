@@ -8,6 +8,8 @@ The sentence at the top is the result of running GembaBench, a benchmark of serv
 
 > Japanese version (Qiita): https://qiita.com/nabe2030/items/d5e5740a16458ebab6b6
 
+> Follow-up (December 26, 2026): both models have become faster since this article, Qwen4 more so, and they are now about even. See [QWEN4.md](QWEN4.md). The numbers below are the original ones.
+
 > Follow-up (December 24, 2026): we cut the 512K read by a further 10% and made long conversations survive restarts and date changes. See [PREFILL.md](PREFILL.md).
 
 ## TL;DR

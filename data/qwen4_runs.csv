@@ -1,0 +1,37 @@
+setup,task,run,score,max_score,plan_revision_score,plan_revision_max,time_s,time_to_end_of_work_s,stopped_by_watchdog
+Qwen4-35B-A3B + Gufo 0.45.0,T1,1,45,45,,,916,916,no
+Qwen4-35B-A3B + Gufo 0.45.0,T1,2,41,45,,,1372,1372,no
+Qwen4-35B-A3B + Gufo 0.45.0,T1,3,43,45,,,776,776,no
+Qwen4-35B-A3B + Gufo 0.45.0,T2,1,8,8,,,1341,1341,no
+Qwen4-35B-A3B + Gufo 0.45.0,T2,2,8,8,,,1076,1076,no
+Qwen4-35B-A3B + Gufo 0.45.0,T2,3,6,8,,,1502,1502,no
+Qwen4-35B-A3B + Gufo 0.45.0,T3,1,8,8,5,6,1688,1688,no
+Qwen4-35B-A3B + Gufo 0.45.0,T3,2,8,8,5,6,1287,1287,no
+Qwen4-35B-A3B + Gufo 0.45.0,T3,3,8,8,6,6,742,742,no
+Qwen4-35B-A3B + Gufo 0.45.0,T4,1,31,31,,,4011,4011,no
+Qwen4-35B-A3B + Gufo 0.45.0,T4,2,31,31,,,2806,2806,no
+Qwen4-35B-A3B + Gufo 0.45.0,T4,3,31,31,,,2350,2350,no
+Qwen4-35B-A3B + Gufo 0.45.0,T5,1,41,45,,,987,987,no
+Qwen4-35B-A3B + Gufo 0.45.0,T5,2,41,45,,,706,706,no
+Qwen4-35B-A3B + Gufo 0.45.0,T5,3,41,45,,,852,852,no
+Qwen4-35B-A3B + Gufo 0.45.0,T6,1,23,23,,,221,221,no
+Qwen4-35B-A3B + Gufo 0.45.0,T6,2,23,23,,,321,321,no
+Qwen4-35B-A3B + Gufo 0.45.0,T6,3,23,23,,,291,291,no
+Glimmer 1.5 + Gufo with tree drafts,T1,1,45,45,,,788,788,no
+Glimmer 1.5 + Gufo with tree drafts,T1,2,42,45,,,782,782,no
+Glimmer 1.5 + Gufo with tree drafts,T1,3,37,45,,,882,882,no
+Glimmer 1.5 + Gufo with tree drafts,T2,1,6,8,,,1198,1198,no
+Glimmer 1.5 + Gufo with tree drafts,T2,2,7,8,,,847,847,no
+Glimmer 1.5 + Gufo with tree drafts,T2,3,5,8,,,1168,1168,no
+Glimmer 1.5 + Gufo with tree drafts,T3,1,8,8,3,6,1548,1548,no
+Glimmer 1.5 + Gufo with tree drafts,T3,2,8,8,3,6,1171,1171,no
+Glimmer 1.5 + Gufo with tree drafts,T3,3,8,8,4,6,959,959,no
+Glimmer 1.5 + Gufo with tree drafts,T4,1,31,31,,,1345,1345,no
+Glimmer 1.5 + Gufo with tree drafts,T4,2,31,31,,,1022,1022,no
+Glimmer 1.5 + Gufo with tree drafts,T4,3,31,31,,,1685,1685,no
+Glimmer 1.5 + Gufo with tree drafts,T5,1,43,45,,,4207,1030,yes
+Glimmer 1.5 + Gufo with tree drafts,T5,2,43,45,,,1188,1188,no
+Glimmer 1.5 + Gufo with tree drafts,T5,3,43,45,,,4096,1226,yes
+Glimmer 1.5 + Gufo with tree drafts,T6,1,23,23,,,256,256,no
+Glimmer 1.5 + Gufo with tree drafts,T6,2,23,23,,,251,251,no
+Glimmer 1.5 + Gufo with tree drafts,T6,3,23,23,,,291,291,no
