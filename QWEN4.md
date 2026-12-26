@@ -22,7 +22,7 @@ Some organizations find it hard to adopt Qwen even when its performance is fine,
 
 There is movement on both sides.
 
-- In November 2026, two US House committees [called for removing Chinese open-weight models from federal systems and federal contract work](https://news.bgov.com/artificial-intelligence/house-panels-call-to-ban-chinese-ai-from-us-government-systems). The report [does not ask for a ban on private companies outside those areas](https://news.sulat.com/2026/11/21/house-prc-open-weight-report/).
+- In November 2026, two US House committees [called for removing Chinese open-weight models from federal systems and federal contract work](https://news.bgov.com/artificial-intelligence/house-panels-call-to-ban-chinese-ai-from-us-government-systems). Beyond those areas and high-risk critical infrastructure, where it proposes a phased removal, the report [does not ask for a ban](https://news.sulat.com/2026/11/21/house-prc-open-weight-report/).
 - In October, China published a draft of export controls on AI technology. One analysis [(in Japanese)](https://ai-revolution.co.jp/media/china-ai-export-control-draft/) expects almost no effect on using already published weights in-house, but possible delays for new releases.
 
 Open-weight models from the US are not new, but in a September ranking cited in the House report, [the best of them was tenth, behind six Chinese models](https://news.sulat.com/2026/11/21/house-prc-open-weight-report/).
